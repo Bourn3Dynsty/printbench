@@ -1,9 +1,12 @@
 FROM node:24-alpine
-# FFmpeg turns the Bambu cameras' video into pictures. Alpine's own build is used, so the one from npm is not downloaded.
+# FFmpeg turns the Bambu cameras' video into pictures.
 RUN apk add --no-cache ffmpeg tzdata
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
+# The cameras use FFmpeg 6.1, the version the app is tested with: newer builds, such as Alpine's, can't open the Bambu cameras' encrypted video.
+# Only this one package may run its install step, which downloads that build from the ffmpeg-static project. Alpine's stays as a fallback.
+RUN npm rebuild ffmpeg-static && node -e "const f = require('ffmpeg-static'); require('node:fs').accessSync(f); console.log('Camera video tool:', f)"
 COPY server.js THIRD-PARTY.md ./
 COPY lib ./lib
 COPY desktop ./desktop
