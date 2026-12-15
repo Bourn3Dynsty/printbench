@@ -1,0 +1,9 @@
+# Only what the app needs goes into the image. Above all, never the data folder with the printers' access codes.
+*
+!package.json
+!package-lock.json
+!server.js
+!THIRD-PARTY.md
+!lib
+!desktop
+!public

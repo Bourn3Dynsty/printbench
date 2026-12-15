@@ -1,0 +1,216 @@
+// Runs the app with four pretend printers, so you can try it without touching real ones.
+// Uses its own temporary data; nothing here reaches your printers or your real setup.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import { Manager } from '../lib/manager.js';
+import { createApp } from '../server.js';
+import { Slicer } from '../lib/slice.js';
+import { Launcher } from '../lib/launch.js';
+import { hookStl } from './shape.js';
+import { Tailscale, Autostart } from '../lib/access.js';
+import { videoClip, jpegs } from './camsim.js';
+import { bambuSim, u1Sim, make3mf, makeGcode, paths, FRAMES } from './sims.js';
+
+// The shops' pages are kept for a day, so starting the demo often doesn't ask them every time.
+const pages = path.join(os.tmpdir(), 'printbench-demo-pages');
+fs.mkdirSync(pages, { recursive: true });
+const kept = async (url, o) => {
+  const f = path.join(pages, url.replace(/[^a-z0-9]+/gi, '_').slice(-120));
+  if (fs.existsSync(f) && Date.now() - fs.statSync(f).mtimeMs < 864e5) return new Response(fs.readFileSync(f));
+  const r = await fetch(url, o), body = await r.text();
+  if (r.ok) fs.writeFileSync(f, body);
+  return new Response(body, { status: r.status });
+};
+const port = Number(process.env.PORT) || 8485;
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'printbench-demo-'));
+
+/** A plain picture of a shaded ball, to stand in for a slicer preview. */
+function picture([r, g, b]) {
+  const n = 200, raw = Buffer.alloc((n * 4 + 1) * n);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const dx = (x - 100) / 70, dy = (y - 100) / 70, d = dx * dx + dy * dy, o = y * (n * 4 + 1) + 1 + x * 4;
+    if (d < 1) { const l = Math.max(0.25, (Math.sqrt(1 - d) - dx * 0.5 - dy * 0.6) / 1.3); raw.set([r * l, g * l, b * l, 255].map(v => Math.min(255, v)), o); }
+  }
+  const chunk = (t, d) => { const c = Buffer.concat([Buffer.from(t), d]), l = Buffer.alloc(4), k = Buffer.alloc(4); l.writeUInt32BE(d.length); k.writeUInt32BE(zlib.crc32(c)); return Buffer.concat([l, c, k]); };
+  const head = Buffer.alloc(13); head.writeUInt32BE(n); head.writeUInt32BE(n, 4); head.set([8, 6], 8);
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+
+const clip = await videoClip();
+const sims = {}, dataDir = path.join(dir, 'data');
+for (const k of ['x1c', 'h2c', 'h3c']) sims[k] = await bambuSim({ serial: k.toUpperCase() + 'DEMO', secret: 'demo', product: `Bambu Lab ${{ x1c: 'X1 Carbon' }[k] || k.toUpperCase()}`, frame: FRAMES[k], uploads: path.join(dir, k), clip });
+const u1 = await u1Sim({ pictures: await jpegs() });
+// Looking for printers is pretend too: nothing on your network is contacted.
+// A pretend Claude for the demo: it "finds" one Amazon listing per filament, marked (demo), with a made-up product number.
+const demoAi = { env: { ANTHROPIC_API_KEY: 'demo' }, sdk: async () => ({ default: class { constructor() { this.beta = { messages: { create: async r => {
+  await new Promise(ok => setTimeout(ok, 3000));
+  if (r.output_config?.format) return { stop_reason: 'end_turn', usage: { input_tokens: 3500, output_tokens: 500 }, content: [{ type: 'text', text: JSON.stringify({ summary: '(Demo answer) The print most likely came loose from the plate early on: the first layer had too little grip for this PETG.', causes: [{ cause: 'Poor first-layer grip', likelihood: 'high', why: 'It stopped in the first fifth, which is when a part lets go.' }, { cause: 'Wet filament', likelihood: 'medium', why: 'No drying is noted for this spool.' }], fixes: [{ step: 'Clean the plate', detail: 'Warm water and dish soap, then do not touch it.' }, { step: 'Dry the spool', detail: '65 °C for 6 to 8 hours.' }, { step: 'Add a brim', detail: '5 mm is enough for tall parts.' }], settings: [{ setting: 'Brim type', now: 'No brim', suggest: 'Outer brim only, 5 mm', why: 'More grip at the edges.' }, { setting: 'Bed temperature (first layer)', now: '70', suggest: '75', why: 'PETG grips better a little warmer.' }], photo: '' }) }] };
+  const asked = [...r.messages[0].content.matchAll(/^(\d+)\. (.+?) \(/gm)];
+  return { stop_reason: 'tool_use', usage: { input_tokens: 18000, output_tokens: 900, server_tool_use: { web_search_requests: 4 } }, content: [{ type: 'tool_use', id: 't', name: 'report_offers', input: { offers: asked.map(([, n, title], i) => ({ target: +n, title: `${title} (demo)`, brand: 'Polymaker', color: title.split(' ').slice(-2).join(' '), link: `https://www.amazon.com/dp/B0DEMO${String(1000 + i)}`, price: 14.99 + i, grams: 1000, in_stock: true })) } }] };
+} } }; } static APIError = Error; } }) };
+const m = new Manager({ dataDir, ai: demoAi, shops: { get: kept }, slicer: new Slicer({ launcher: new Launcher() }), firmware: { refresh: async () => false, of: k => (k === 'u1' ? null : { latest: k === 'h2c' ? '01.09.50.00' : '01.09.00.00', notes: 'https://wiki.bambulab.com/', downloads: 'https://bambulab.com/en/support/firmware-download/all' }) } });
+m.find = async () => {
+  await new Promise(r => setTimeout(r, 1500));
+  return [{ maker: 'snapmaker', model: 'u1', name: 'Snapmaker U1', host: '192.168.1.40', serial: '', state: 'added' },
+    { maker: 'bambu', model: 'x1c', name: 'Garage X1C', host: '192.168.1.41', serial: '00MPRETEND0001', state: 'new' },
+    { maker: 'bambu', model: null, name: 'Office printer', host: '192.168.1.42', serial: '99XPRETEND0002', state: 'new' }];
+};
+// Each pretend printer listens on its own port, so each one is attached with its own settings.
+const ids = {};
+// All of them live on this computer, each on its own ports, also after one is edited.
+const attach = m.attach.bind(m);
+m.attach = p => { const sim = sims[p.serial.replace('DEMO', '').toLowerCase()]; m.driverOptions = { bambu: { mqttPort: sim?.mqttPort, ftpPort: sim?.ftpPort, rtspPort: sim?.rtspPort }, moonraker: { port: u1.port } }; attach(p); };
+for (const [model, name] of [['u1', 'Snapmaker'], ['x1c', 'X1 Carbon'], ['h2c', 'H2C'], ['h3c', 'H3C']]) {
+  ids[model] = m.savePrinter({ model, name, host: '127.0.0.1', serial: model.toUpperCase() + 'DEMO', secret: 'demo' });
+}
+// A second X1C, for printing one file on several printers.
+sims.x1c2 = await bambuSim({ serial: 'X1C2DEMO', secret: 'demo', product: 'Bambu Lab X1 Carbon', frame: FRAMES.x1c, uploads: path.join(dir, 'x1c2'), clip });
+ids.x1c2 = m.savePrinter({ model: 'x1c', name: 'X1 Carbon 2', host: '127.0.0.1', serial: 'X1C2DEMO', secret: 'demo' });
+for (const [k, tags] of [['u1', ['Garage']], ['x1c', ['Garage', '0.4 mm']], ['x1c2', ['Office', '0.4 mm']], ['h3c', ['Office']]]) m.setTags(ids[k], tags);
+const add = async (name, make) => { const t = path.join(dir, 'tmp'); await make(t); return m.addFile(t, name); };
+const a = await add('Cable clip set.gcode.3mf', t => make3mf(t, { gcode: paths({ tools: [0, 2], layers: 120 }), thumb: picture([31, 111, 235]), plates: [{ filaments: [{ id: 1, type: 'PLA', color: '#1F6FEB', g: 20 }, { id: 3, type: 'PETG', color: '#E4572E', g: 10 }],
+  objects: [[11, 'Clip, large'], [12, 'Clip, small'], [13, 'Clip, small']] }] }));
+const b = await add('Dragon, articulated.gcode', t => makeGcode(t, { gcode: paths({ layers: 90, cx: 135, cy: 135, r: 45, tools: [0, 2], turns: 1.4 }), thumb: picture([245, 124, 0]) }));
+const c = await add('Planter, nine color.gcode.3mf', t => make3mf(t, { model: 'Bambu Lab H3C', gcode: paths({ layers: 140, cx: 160, cy: 160, r: 60 }), thumb: picture([67, 160, 71]) }));
+// A few files that are on the printers already.
+u1.uploads['Dragon, articulated.gcode'] = fs.readFileSync(m.filePath(b)); await makeGcode(path.join(dir, 'tmp')); u1.uploads['Gifts/Key ring.gcode'] = fs.readFileSync(path.join(dir, 'tmp')); fs.rmSync(path.join(dir, 'tmp'));
+fs.copyFileSync(m.filePath(a), path.join(dir, 'x1c', 'Cable clip set.gcode.3mf'));
+m.enqueue({ fileId: a, printerId: ids.x1c, plate: 1, copies: 2 });
+m.enqueue({ fileId: b, printerId: ids.u1, plate: 1 });
+m.enqueue({ fileId: c, printerId: ids.h3c, plate: 1 });
+m.saveSpool({ name: 'Galaxy blue PLA', material: 'PLA', color: '#1F6FEB', total: 1000, remaining: 640, printerId: ids.x1c, slot: 0 });
+m.saveSpool({ name: 'Orange PETG', material: 'PETG', color: '#E4572E', total: 1000, remaining: 85, printerId: ids.x1c, slot: 2 });
+m.saveStock({ name: 'Hotend, 0.4 mm', count: 1, low: 1, place: 'Drawer 3', link: 'https://us.store.bambulab.com/products/bambu-hotend-x1c' });
+m.saveSpool({ name: 'Bambu Lab PLA Basic Jade White', brand: 'Bambu Lab', material: 'PLA', color: '#FFFFFF', total: 1000, remaining: 120 });
+for (const [name, brand, material, color, left, n, used] of [['Polymaker Panchroma Matte PLA Charcoal Black', 'Polymaker', 'PLA', '#3A3B3D', 1000, 4, 610], ['Polymaker PolyLite ASA White', 'Polymaker', 'ASA', '#F4F4F4', 730, 1, 270], ['Bambu Lab PETG HF Black', 'Bambu Lab', 'PETG', '#1C1C1E', 1000, 2, 350], ['Bambu Lab PLA Basic Bambu Green', 'Bambu Lab', 'PLA', '#00AE42', 410, 1, 590]]) {
+  m.saveSpool({ name, brand, material, color, total: 1000, remaining: left, price: 19.99, place: 'Dry box 1' });
+  for (let i = 1; i < n; i++) m.saveSpool({ name, brand, material, color, total: 1000, remaining: 1000, price: 19.99, place: 'Shelf' });
+  m.db.run('INSERT INTO uses (at, spool_id, brand, name, material, color, grams) VALUES (?, NULL, ?, ?, ?, ?, ?)', Date.now() - 20 * 864e5, brand, name, material, color, used);
+}
+m.db.run('UPDATE uses SET cost = grams / 1000 * 19.99');
+m.addHunt({ text: 'PLA Matte Charcoal Black', most: 18 }); m.addHunt({ text: 'PETG Black' });
+// A friend with a link, a print menu, one request from the menu and one with a link.
+for (const f of m.fileList().slice(0, 4)) m.offerFile(f.id, true);
+const pal = m.addFriend({ name: 'Jordan' }), palRow = m.db.get('SELECT * FROM friends WHERE id = ?', pal.id);
+m.friendAsk(palRow, { fileId: m.fileList().find(f => f.offer).id, copies: 2, color: 'Teal', note: 'For the shelf' });
+m.friendAsk(palRow, { link: 'https://makerworld.com/en/models/12345', text: 'Headphone hook' });
+process.env.DEMO_FRIEND = pal.link;
+m.saveSpool({ name: 'Matte black PLA', material: 'PLA', color: '#222222', total: 1000, remaining: 1000 });
+
+m.savePrefs({ price: 22, kwh: 0.28, labor: 25, markup: 20, machines: { [ids.u1]: [120, 0.2], [ids.x1c]: [110, 0.35], [ids.h2c]: [180, 0.5], [ids.h3c]: [190, 0.6] } });
+// A pretend past, so History and Statistics have something to show.
+let dice = 7; const roll = n => { dice = (dice * 16807) % 2147483647; return dice % n; };
+const THINGS = [['Cable clip set', 'PLA', 30, 90], ['Dragon, articulated', 'PLA', 84, 410], ['Shelf bracket', 'PETG', 62, 190], ['Gearbox housing', 'ABS', 145, 520], ['Phone stand', 'PLA', 41, 130], ['Drawer divider', 'PETG', 96, 300], ['Seal ring', 'TPU', 12, 55], ['Planter', 'PLA', 210, 640]];
+for (let day = 200; day > 0; day--) for (let k = roll(day > 120 ? 3 : 4); k > 0; k--) {
+  const [name, type, g, min] = THINGS[roll(THINGS.length)], id = Object.values(ids)[[0, 1, 1, 2, 2, 3][roll(6)]], x = roll(20), status = x < 17 ? 'done' : x < 19 ? 'failed' : 'cancelled', pc = status === 'done' ? 100 : 10 + roll(80);
+  const ended = Date.now() - day * 864e5 + roll(9) * 36e5;
+  m.db.run("INSERT INTO jobs (printer_id, name, status, created, started, ended, progress, grams, materials) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", id, name, status, ended, Math.round(ended - min * 6e4 * pc / 100), ended, pc, g, JSON.stringify([[type, g * pc / 100]]));
+}
+
+const DAY = 864e5, eve = d => { const x = new Date(Date.now() + d * DAY); x.setHours(23, 59, 0, 0); return +x; };
+const desk = m.saveProject({ name: 'Desk organizer', customer: 'Sam', note: 'Blue, with orange clips. Add felt pads.', due: eve(1), minutes: 45, extra: 6.5 }), gift = m.saveProject({ name: 'Birthday dragons', due: eve(6), minutes: 20 });
+m.savePart(desk, { fileId: a, plate: 1, need: 6 }); m.savePart(gift, { fileId: b, plate: 1, need: 3 });
+const [deskPart] = m.partList(desk);
+for (const [i, st] of ['done', 'done', 'failed', 'done'].entries()) m.db.run("INSERT INTO jobs (printer_id, file_id, plate, name, status, created, started, ended, progress, grams, materials, part_id) VALUES (?, ?, 1, 'Cable clip set', ?, ?, ?, ?, ?, 30, ?, ?)", ids.x1c, a, st, Date.now(), Date.now() - (30 - i * 5) * 36e5, Date.now() - (28.5 - i * 5) * 36e5, st === 'done' ? 100 : 62, '[["PLA",20],["PETG",10]]', deskPart.id);
+m.queueProject(gift);
+
+// Models to slice, and programs and people that may connect.
+for (const [name, folder, note] of [['Wall hook.stl', 'Home', 'PETG, 4 walls'], ['Planter, nine color.3mf', 'Garden', ''], ['Gearbox housing.step', 'Workshop', 'ABS, dry it first']]) {
+  const t = path.join(dir, 'model');
+  if (name.endsWith('.3mf')) await make3mf(t, { sliced: false, thumb: picture([124, 179, 66]) }); else fs.writeFileSync(t, name.endsWith('.stl') ? hookStl() : 'ISO-10303-21;\n'.repeat(4000));
+  await m.addAny(t, name, folder); if (note) m.editShape(m.shapeList()[0].id, { folder, note });
+}
+m.addKey({ name: 'OrcaSlicer on the workshop PC', kind: 'slicer' }); m.addKey({ name: 'PrusaSlicer', kind: 'slicer', printerId: ids.u1 }); m.addKey({ name: 'Home Assistant', kind: 'read' });
+
+const why = ['Came off the bed', 'Spaghetti', 'Clogged nozzle', 'Came off the bed', ''];
+m.db.all("SELECT id FROM jobs WHERE status = 'failed'").forEach((j, i) => m.db.run('UPDATE jobs SET reason = ? WHERE id = ?', why[i % why.length], j.id));
+m.fileInto(a, 'Workshop'); m.fileInto(b, 'Gifts'); m.fileInto(c, 'Garden');
+m.addWaiting({ fileId: a, plate: 1, copies: 3, note: 'For the desk under the window' });
+m.addWaiting({ fileId: b, plate: 1 });
+m.addWaiting({ fileId: a, plate: 1, tag: 'Office' });
+m.addWaiting({ fileId: c, plate: 1, due: eve(0) });
+for (const [model, name, hours, days, ago] of [['x1c', 'Clean and grease the rails', 60, null, 45], ['x1c', 'Clean the build plate', 25, null, 4], ['u1', 'Check the belts', 500, 180, 100], ['h2c', 'Clean the nozzle and check for wear', 150, null, 60], ['h3c', 'Check the air filter', null, 90, 80]]) {
+  m.saveCare({ printerId: ids[model], name, hours, days });
+  m.db.run('UPDATE care SET since = ? WHERE id = (SELECT MAX(id) FROM care)', Date.now() - ago * 864e5);
+}
+m.careDone(m.careList().find(x => x.name === 'Clean the build plate').id, 'Washed with dish soap');
+// A day of made-up activity, and a few things only newer printers report.
+for (const [model, list] of Object.entries({
+  x1c: [['offline', 19], ['idle', 18.5], ['preparing', 9], ['printing', 8.8, '', 'Cable clip set'], ['paused', 7.5, 'Filament ran out', 'Cable clip set'], ['printing', 7.2, '', 'Cable clip set'], ['finished', 6, '', 'Cable clip set'], ['working', 2, 'Changing filament: purging old filament'], ['idle', 1.9]],
+  h2c: [['idle', 20], ['preparing', 2, '', 'Gearbox housing'], ['printing', 1.8, '', 'Gearbox housing']], u1: [['finished', 11, '', 'Dragon, articulated'], ['working', 3, 'Calibrating print head offsets'], ['idle', 2.6]], h3c: [['cancelled', 14, '', 'Planter'], ['idle', 5]],
+})) {
+  m.db.run('DELETE FROM events WHERE printer_id = ?', ids[model]); m.marks.delete(ids[model]);
+  for (const [state, ago, why = '', name = ''] of list) m.db.run('INSERT INTO events (printer_id, at, state, why, name) VALUES (?, ?, ?, ?, ?)', ids[model], Date.now() - ago * 36e5, state, why, name);
+}
+sims.x1c.push({ wifi_signal: '-48dBm' }); sims.h2c.push({ wifi_signal: '-66dBm' }); sims.h3c.push({ wifi_signal: '-55dBm', stat: '46A58008', upgrade_state: { new_version_state: 1 }, fun2: '20', ams: { ams: [{ id: '32', info: '6', zone_info: [{ zone_id: 0, zone_slots: [5, 7], dry_time: 214, dry_sf_reason: [6] }] }] } });
+sims.x1c.push({ fun2: '20', ams: { ams: [{ id: '0', info: '3', dry_time: 0, dry_sf_reason: [] }] } });
+// An hour of made-up temperatures, so the charts are not empty.
+for (const id of Object.values(ids)) m.temps.set(id, [...Array(355)].map((_, i) => {
+  const hot = i > 60 && i < 250, up = Math.min(1, (i - 60) / 18), down = Math.exp(-(i - 250) / 40), k = hot ? up : i >= 250 ? down : 0;
+  return [Date.now() - (355 - i) * 1e4, Math.round(24 + 196 * k + (hot && up === 1 ? Math.sin(i) : 0)), Math.round(23 + 37 * k), id === ids.u1 ? null : Math.round(24 + 11 * (i > 60 ? Math.min(1, (i - 60) / 150) : 0))];
+}));
+
+// A pretend timelapse on one print: the simulated camera's pictures, squeezed into a moment.
+{
+  const j = m.db.get('SELECT * FROM jobs WHERE part_id = ? ORDER BY id DESC LIMIT 1', deskPart.id), pics = await jpegs(), fd = m.filmDir(j.id);
+  fs.mkdirSync(fd, { recursive: true });
+  for (let i = 0; i < 45; i++) fs.writeFileSync(path.join(fd, `f${String(i).padStart(5, '0')}.jpg`), pics[i % pics.length]);
+  m.endFilm(j).catch(e => console.error(e.message));
+}
+
+// Pretend prints move along one percent at a time.
+setInterval(() => {
+  for (const s of Object.values(sims)) {
+    const st = s.state;
+    if (st.gcode_state === 'PREPARE') s.push({ gcode_state: 'RUNNING', total_layer_num: 120, mc_remaining_time: 90, nozzle_temper: 219, nozzle_target_temper: 220, bed_temper: 60, bed_target_temper: 60 });
+    else if (st.gcode_state === 'RUNNING') {
+      const pc = st.mc_percent + 1;
+      s.push(pc >= 100 ? { gcode_state: 'FINISH', mc_percent: 100 } : { mc_percent: pc, layer_num: Math.round(st.total_layer_num * pc / 100), mc_remaining_time: Math.max(1, st.mc_remaining_time - 1) });
+    }
+  }
+  const ps = u1.objects.print_stats;
+  if (ps.state === 'printing') {
+    const f = u1.objects.virtual_sdcard.progress = Math.min(1, u1.objects.virtual_sdcard.progress + 0.01);
+    u1.objects.display_status.progress = f;
+    if (f >= 1) { ps.state = 'complete'; u1.objects.virtual_sdcard.progress = 0; }
+  }
+}, 3000);
+
+// Phone access is pretend here too, so the demo never changes your real Tailscale or Startup folder.
+let shared = false;
+const tailscale = new Tailscale(port + 2, async args => {
+  if (args[0] === 'status') return JSON.stringify({ BackendState: 'Running', Self: { DNSName: 'demo-pc.example.ts.net.' } });
+  if (args[1] === 'status') return shared ? JSON.stringify({ Web: { 'demo-pc.example.ts.net:443': { Handlers: { '/': { Proxy: `http://127.0.0.1:${port + 2}` } } } } }) : '{}';
+  shared = args[1] === '--bg';
+  return '';
+});
+const app = createApp(m, { remotePort: port + 2, tailscale, autostart: new Autostart(dir, dir) });
+await app.access.setPassword('demo password');
+await app.access.savePerson({ name: 'Sam', role: 'operator', password: 'demo password' });
+await app.access.savePerson({ name: 'Kim', role: 'viewer', password: 'demo password' });
+await app.access.savePerson({ name: 'Robin', role: 'member', password: 'demo password' });
+const robin = { id: m.db.get("SELECT id FROM users WHERE name = 'Robin'").id, name: 'Robin' };
+m.ask({ fileId: b, plate: 1, copies: 2, note: 'One orange, one black please' }, robin); m.ask({ fileId: c, plate: 1 }, robin);
+m.answerAsk(m.snapshot().asks[1].id, { yes: false, answer: 'Too big for this week. Ask again on Monday.' });
+for (const [i, j] of m.db.all("SELECT id FROM jobs WHERE ended IS NOT NULL ORDER BY ended DESC LIMIT 60").entries()) if (i % 3) m.db.run('UPDATE jobs SET who = ? WHERE id = ?', i % 3 === 1 ? 'Sam' : 'Alex', j.id);
+app.remote.listen(port + 2, '127.0.0.1');
+// The same app as a home server would show it, with a sign-in.
+app.web.listen(port + 4, '127.0.0.1');
+m.db.run("UPDATE jobs SET friend_id = ? WHERE id IN (SELECT id FROM jobs WHERE status = 'done' AND file_id IS NOT NULL ORDER BY ended DESC LIMIT 2) OR id IN (SELECT id FROM jobs WHERE status = 'printing' LIMIT 1)", pal.id);
+// A shopping list from three shops, for Order everything.
+m.addWant({ kind: 'spool', name: 'Fiberon PA6-CF20', detail: 'Black, 1 kg', count: 2, store: 'polymaker', variant: '39574343254073', shop: 'Polymaker', link: 'https://shop.polymaker.com/products/fiberon-pa6-cf20?variant=39574343254073', price: 52.99, currency: 'USD' });
+m.addWant({ kind: 'spool', name: 'PolyTerra PLA', detail: 'Charcoal Black, 1 kg', count: 1, store: 'polymaker', variant: '39574343254074', shop: 'Polymaker', link: 'https://shop.polymaker.com/products/polyterra-pla?variant=39574343254074', price: 19.99, currency: 'USD' });
+m.addWant({ kind: 'spool', name: 'PAHT-CF', detail: 'Black, 1 kg', count: 1, shop: 'Bambu Lab', link: 'https://us.store.bambulab.com/products/paht-cf?id=42851556556936', price: 56.99, currency: 'USD' });
+m.addWant({ kind: 'part', name: 'Hardened steel nozzle 0.4 mm', count: 1, shop: 'Bambu Lab', link: 'https://us.store.bambulab.com/products/hardened-steel-nozzle?id=1', price: 19.99, currency: 'USD' });
+m.addWant({ kind: 'spool', name: 'PLA Basic', detail: 'Jade White, 1 kg', count: 3, shop: 'Bambu Lab', link: 'https://us.store.bambulab.com/products/pla-basic-filament?id=2', price: 19.99, currency: 'USD', spool: { total: 1000, material: 'PLA' } });
+m.orderWants([m.wantList().at(-1).id], true);
+m.addWant({ kind: 'part', name: 'PEI build plate', count: 1, shop: 'Amazon', link: 'https://www.amazon.com/dp/B0ABCDEFGH', price: 24.99, currency: 'USD' });
+app.local.listen(port, '127.0.0.1', () => console.log(`Demo with pretend printers: http://localhost:${port}\nA friend's page: http://localhost:${port}${process.env.DEMO_FRIEND}`));
+process.on('exit', () => { m.close(); try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* Windows may still hold a file */ } });
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => process.exit());
+
+// Two pretend timelapses on the H3C's stick.
+fs.mkdirSync(path.join(dir, 'h3c', 'timelapse'), { recursive: true });
+for (const n of ['video_2026-12-12_09-14-02.mp4', 'video_2026-12-13_18-40-51.mp4']) fs.writeFileSync(path.join(dir, 'h3c', 'timelapse', n), Buffer.alloc(3e6));

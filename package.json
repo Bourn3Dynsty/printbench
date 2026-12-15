@@ -1,0 +1,36 @@
+{
+  "name": "print-bench",
+  "version": "0.21.0",
+  "private": true,
+  "description": "Local print manager for Snapmaker U1 and Bambu Lab X1C, H2C and H3C",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "demo": "node test/demo.js",
+    "filaments": "node tools/filaments.js",
+    "bench": "node test/bench.js",
+    "test": "node --test test/app.test.js test/desktop.test.js test/slicing.test.js test/shop.test.js test/catalog.test.js test/deals.test.js test/coach.test.js test/friends.test.js"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.21.0",
+    "basic-ftp": "^6.2.6",
+    "ffmpeg-static": "^5.3.0",
+    "mqtt": "^5.17.0",
+    "qrcode": "^1.5.4",
+    "web-push": "^4.0.0",
+    "yauzl": "^3.4.0",
+    "yazl": "^3.3.1"
+  },
+  "devDependencies": {
+    "aedes": "^2.1.0",
+    "ftp-srv": "^4.6.3",
+    "selfsigned": "^5.5.0",
+    "ws": "^8.23.2"
+  },
+  "allowScripts": {
+    "ffmpeg-static@5.3.0": true
+  }
+}

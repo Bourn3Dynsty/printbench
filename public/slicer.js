@@ -1,0 +1,103 @@
+// Slicing a small model from a page or a phone: pick a printer, a quality and a spool, then print the result.
+import { h, api, open, show, dialog, field, select, toast } from './ui.js';
+import { app, time, grams, icon, iconButton, thumb, isFree } from './common.js';
+import { startDialog, queueDialog } from './jobs.js';
+import { layerDialog } from './viewer.js';
+import { pickFilament } from './match.js';
+
+export const canSlice = s => /\.(stl|obj|3mf)$/i.test(s.name) && ['owner', 'operator'].includes(app.me.role);
+const placed = w => (w || (app.me.web ? 'the server' : 'this PC'));
+const usable = () => app.data.printers.filter(p => app.data.sliceModels.includes(p.model));
+const remember = (k, v) => { try { if (v === undefined) return JSON.parse(localStorage.getItem(`slice-${k}`)); localStorage.setItem(`slice-${k}`, JSON.stringify(v)); } catch { /* private window */ } };
+
+/** Says what is missing when nothing here can slice. */
+function noSlicer() {
+  show('Slicing needs a slicer', h('div', { class: 'stack' }, h('p', null, 'Print Bench uses Bambu Studio for the Bambu printers and Snapmaker Orca for the U1, with their own settings. It found neither for your printers.'),
+    h('ul', { class: 'plain' }, h('li', null, app.me.web ? 'Connect your main PC under Settings, Your desktop. It slices whenever it is on.' : 'Install them on this PC.'), app.me.web && h('li', null, 'Or add the slicer to the server, so your PC can stay off. The guide explains how.'))), h('button', { class: 'primary', onclick: () => dialog.close() }, 'Close'));
+}
+
+export async function sliceDialog(s, printerId) {
+  const list = usable();
+  if (!list.length) return app.data.printers.length ? noSlicer() : toast('Add a printer first.');
+  let look; try { look = await api('GET', `/api/shapes/${s.id}/slice`); } catch (e) { return toast(e.message); }
+  const was = remember('last') || {}, num = (name, v, min, max) => h('input', { name, type: 'number', min: String(min), max: String(max), value: String(v), required: true, inputmode: 'numeric' });
+  const first = list.find(p => p.id === printerId) || list.find(p => p.id === was.printerId) || list.find(p => isFree(p.status)) || list[0];
+  const where = select('printerId', list.map(p => [p.id, p.name]), first.id), nozzle = select('nozzle', [['0.4', '0.4 mm']], '0.4'), quality = h('select', { name: 'quality', required: true }), box = h('div', { class: 'stack' }), by = h('p', { class: 'dim small' });
+  let choices = null, turn = 0;
+  const printer = () => app.data.printers.find(p => p.id === +where.value), sizeOf = p => { const n = [...new Set((p.status.hotends || []).map(x => String(x.size)))]; return n.length === 1 && ['0.2', '0.4', '0.6', '0.8'].includes(n[0]) ? n[0] : '0.4'; };
+  const parts = look.colors.length ? look.colors : [{ color: null, type: '' }];
+  const rows = () => {
+    const p = printer(), slots = (p.status.slots || []).filter(x => x.type), far = (a, b) => [1, 3, 5].reduce((t, i) => t + (parseInt(a.slice(i, i + 2), 16) - parseInt((b || '#808080').slice(i, i + 2), 16)) ** 2, 0);
+    return parts.map((c, i) => {
+      const best = c.color ? [...slots].sort((a, b) => far(c.color, a.color) - far(c.color, b.color))[0] : slots.find(x => x.loaded) || slots[0];
+      const spool = select(`slot${i}`, [...slots.map(x => [String(x.id), `${x.label}: ${!x.name ? x.type : x.name.toUpperCase().includes(x.type.toUpperCase()) ? x.name : `${x.name} ${x.type}`}`]), ['', slots.length ? 'Another filament' : 'No filament reported']], best ? String(best.id) : '');
+      const kind = h('select', { name: `kind${i}`, required: true }, h('option', { value: '' }, 'Choose…'), choices.filaments.map(f => h('option', { value: f.name }, f.label))), dot = h('span', { class: 'dot' });
+      const set = () => { const x = slots.find(y => String(y.id) === spool.value); kind.value = pickFilament(x, choices.filaments)?.name || ''; dot.style.setProperty('--c', x?.color || c.color || '#808080'); };
+      spool.addEventListener('change', set); set();
+      return h('div', { class: 'pair' }, field(h('span', null, c.color ? [h('span', { class: 'dot', color: c.color }), ` Color ${i + 1} prints with`] : [dot, ' Print with']), spool), field('Filament settings', kind));
+    });
+  };
+  const load = async () => {
+    const mine = ++turn; submit.disabled = true; by.textContent = 'Reading the slicer\'s settings…'; quality.replaceChildren(); box.replaceChildren();
+    try { const c = await api('GET', `/api/slice?model=${printer().model}&nozzle=${nozzle.value}`); if (mine !== turn) return; choices = c; } catch (e) { if (mine === turn) { by.textContent = e.message; } return; }
+    const now = nozzle.value; nozzle.replaceChildren(...choices.nozzles.map(n => h('option', { value: n }, `${n} mm`))); nozzle.value = now;
+    quality.replaceChildren(...choices.qualities.map(q => h('option', { value: q.name }, q.label)));
+    quality.value = (choices.qualities.find(q => q.name === was.quality) || choices.qualities.find(q => q.usual) || choices.qualities.find(q => /^0\.20mm Standard/.test(q.label)) || choices.qualities[0])?.name || '';
+    box.replaceChildren(...rows()); by.textContent = `${choices.slicer} does the slicing on ${placed(choices.where)}, with its own settings for this printer.`; submit.disabled = false;
+  };
+  const { submit } = open(`Slice ${s.name}`, [
+    h('div', { class: 'pair' }, field('Printer', where), field('Nozzle', nozzle)), field('Quality', quality), box,
+    h('div', { class: 'pair' }, field('Supports', select('support', [['none', 'None'], ['tree', 'Tree'], ['normal', 'Normal']], 'none'), 'Needed under parts that hang in the air.'), field('Infill (%)', num('infill', was.infill ?? 15, 0, 100))),
+    h('div', { class: 'pair' }, field('Copies', num('copies', 1, 1, 50)), field('Size (%)', num('scale', 100, 10, 1000))),
+    look.plates > 1 && field('Plate', select('plate', Array.from({ length: look.plates }, (_, i) => [i + 1, `Plate ${i + 1}`]), 1)),
+    h('details', { class: 'stack' }, h('summary', null, 'More'), h('div', { class: 'pair' }, field('Walls', num('walls', was.walls ?? 2, 1, 10)), field('Brim', select('brim', [['auto', 'When needed'], ['none', 'None'], ['wide', 'Always']], 'auto'))),
+      field('Build plate', select('bed', [['Textured PEI Plate', 'Textured PEI'], ['High Temp Plate', 'Smooth PEI or high temperature'], ['Cool Plate', 'Cool plate'], ['Engineering Plate', 'Engineering plate']], was.bed || 'Textured PEI Plate'), 'It sets the bed temperature, so pick the one that is on the printer.'),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'turn' }), h('span', null, 'Turn the model so it needs the least support'))),
+    by,
+  ], 'Slice', async d => {
+    const p = printer(), slots = p.status.slots || [];
+    const filaments = parts.map((c, i) => { const x = d.get(`slot${i}`) === '' ? null : slots.find(y => String(y.id) === d.get(`slot${i}`)); return { name: d.get(`kind${i}`), color: x?.color || c.color || '#808080', ...(x && { slot: x.id }) }; });
+    const b = { printerId: p.id, nozzle: d.get('nozzle'), quality: d.get('quality'), support: d.get('support'), infill: +d.get('infill'), copies: +d.get('copies'), scale: +d.get('scale'), walls: +d.get('walls'), brim: d.get('brim'), bed: d.get('bed'), turn: !!d.get('turn'), plate: +(d.get('plate') || 1), filaments };
+    const { id } = await api('POST', `/api/shapes/${s.id}/slice`, b);
+    remember('last', { printerId: p.id, quality: b.quality, infill: b.infill, walls: b.walls, bed: b.bed });
+    setTimeout(() => waitDialog(id, s.name)); // once this dialog has closed
+  });
+  where.addEventListener('change', () => { const n = sizeOf(printer()); if (![...nozzle.options].some(o => o.value === n)) nozzle.append(h('option', { value: n }, `${n} mm`)); nozzle.value = n; load(); });
+  nozzle.addEventListener('change', load);
+  where.dispatchEvent(new Event('change'));
+}
+
+/** Waits for the result, shows it, and offers to print it. Closing it doesn't stop the slicing. */
+export function waitDialog(id, name) {
+  const box = h('div', { class: 'stack' }), job = () => app.data.slices.find(x => x.id === id), p = () => app.data.printers.find(x => x.id === job()?.printerId);
+  show('Slicing', box, h('button', { onclick: () => dialog.close() }, 'Close'));
+  const end = dialog.querySelector('.row.end'), title = dialog.querySelector('h2');
+  box.replaceChildren(h('p', { role: 'status' }, h('progress', { 'aria-label': 'Slicing' })), h('p', { class: 'dim' }, `${job()?.name || name || 'Your model'} is being sliced. You can close this: the result shows up under Files.`));
+  const look = setInterval(() => {
+    if (!box.isConnected) return clearInterval(look); // closed
+    const j = job();
+    if (j?.state === 'busy') return;
+    const f = j && app.data.files.find(x => x.id === j.fileId);
+    if (j?.state === 'done' && !f) return; // the list follows in a moment
+    clearInterval(look);
+    if (!f) { title.textContent = 'That did not work'; box.replaceChildren(h('p', { class: 'note', role: 'status' }, j?.error || 'The slicing was lost. Try again.')); return; }
+    const pl = f.meta.plates[0], pr = p();
+    title.textContent = 'Ready to print';
+    box.replaceChildren(h('div', { class: 'now' }, thumb(f.id, pl.index, pl.thumb), h('div', null, h('h3', null, f.name), h('p', { class: 'dim num', role: 'status' }, [pl.seconds && `about ${time(pl.seconds)}`, pl.grams && grams(pl.grams)].filter(Boolean).join(', ')))),
+      h('p', { class: 'dim small' }, 'Look at the layers before the first print of a model, and stay with the printer for the first layer.'), h('div', null, h('button', { onclick: () => layerDialog(f, pl.index) }, h('span', { class: 'row' }, icon('layers'), 'See the layers'))));
+    end.prepend(h('button', { onclick: () => queueDialog(f) }, 'Add to queue'));
+    if (pr) end.append(h('button', { class: 'primary', onclick: () => printNow(f, pl.index, pr) }, `Print on ${pr.name}`));
+  }, 400);
+}
+async function printNow(f, plate, p) {
+  try {
+    const had = new Set(app.data.jobs.map(j => j.id));
+    await api('POST', '/api/jobs', { fileId: f.id, printerId: p.id, plate, copies: 1, note: '' });
+    for (let i = 0; i < 40; i++) { const j = app.data.jobs.find(x => !had.has(x.id) && x.file_id === f.id); if (j) return startDialog(j); await new Promise(r => setTimeout(r, 100)); }
+    dialog.close(); app.go('queue');
+  } catch (e) { toast(e.message); }
+}
+
+/** What is being sliced, at the top of Files. */
+export const sliceStrip = () => app.data.slices.length > 0 && h('section', { class: 'panel', 'aria-label': 'Slicing' }, h('ul', { class: 'tapes' }, app.data.slices.map(s => h('li', { class: 'row' }, h('div', { class: 'grow' }, h('p', { class: 'clip' }, s.name), h('p', { class: s.state === 'failed' ? 'due small' : 'dim small' }, s.state === 'busy' ? `Slicing on ${placed(s.where)}…` : s.state === 'done' ? 'Sliced' : s.error)),
+  s.state === 'done' && h('button', { onclick: () => waitDialog(s.id, s.name) }, 'Open'), s.state !== 'busy' && iconButton('close', `Dismiss ${s.name}`, () => api('DELETE', `/api/slices/${s.id}`).catch(e => toast(e.message)), { small: true })))));

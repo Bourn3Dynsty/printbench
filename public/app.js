@@ -1,0 +1,243 @@
+import { $, h, api, act, toast, show, dialog, hooks } from './ui.js';
+import { menuOrder, startPage } from './shop.js';
+import { app, clock, grams, ACTIVE, icon, iconButton, stateOf, theme, control } from './common.js';
+import { bringLink } from './desk.js';
+import { phoneHint } from './phone.js';
+import { quality, keptView, forgetViews } from './live.js';
+import { addPrinter, queueDialog } from './jobs.js';
+import { printersItems, printersTop, printersWrap, needsYou } from './printers.js';
+import { queuePage, queueKey } from './queue.js';
+import { carePage, careKey } from './care.js';
+import { shopPage, shopKey, needCount } from './buy.js';
+import { filamentPage, filamentKey } from './filament.js';
+import { loadSlicers } from './programs.js';
+import { files, filesPage, historyPage, jobDialog, labelDialog } from './library.js';
+import { printerPanels } from './printer.js';
+import { allDialog } from './fleet.js';
+import { homePage, homeKey } from './home.js';
+import { projectsPage, projectsKey, projectDialog } from './projects.js';
+import { wallPage, wallKey, stayAwake } from './wall.js';
+import { searchDialog } from './search.js';
+import { openAsks, runs } from './asks.js';
+import { spoolDialog } from './spools.js';
+import { statsPage, loadStats } from './stats.js';
+import { loadSetup, signInForm } from './setup.js';
+
+const picker = $('#picker'), main = $('main'), bar = $('#bar');
+let tab = 'printers', only = 0, scanned = 0; // only is the printer whose own page is open, scanned a spool from its label
+const readHash = () => { const [t, id] = location.hash.slice(1).split('/'); if (t === 'printer') { tab = t; only = +id || 0; } else if (t === 'spool') { tab = 'filament'; only = 0; scanned = +id || 0; } else if (t === 'project') { tab = 'projects'; only = +id || 0; } else { tab = Object.hasOwn(PAGES, t) ? t : startPage(Object.keys(PAGES)); only = 0; } };
+
+// ---- pages
+function cameraCard(p) {
+  const s = p.status;
+  return h('article', { class: 'card', 'aria-label': p.name },
+    s.online ? keptView(p, tab) : h('figure', { class: 'camera' }, h('figcaption', null, 'Printer is offline')),
+    h('section', { class: 'row between' }, h('h2', { class: 'grow' }, h('button', { class: 'title', onclick: () => app.go(`printer/${p.id}`) }, p.name)), ACTIVE.includes(s.state) && h('span', { class: 'num' }, `${s.progress}%`), stateOf(p),
+      s.online && typeof s.light === 'boolean' && iconButton('light', s.light ? `Turn light off on ${p.name}` : `Turn light on for ${p.name}`, control(p, 'light', !s.light), { small: true, 'aria-pressed': s.light ? 'true' : 'false' })));
+}
+const firstPrinter = () => h('div', { class: 'empty' }, icon('printers'), h('h2', null, 'Add your first printer'), h('p', { class: 'dim' }, 'Print Bench looks for printers on your network. For a Bambu printer, have the access code from its screen ready.'), app.me.admin && h('button', { class: 'primary', onclick: addPrinter }, 'Add printer'), bringLink());
+
+const PAGES = {
+  home: { label: 'Overview', key: homeKey, page: () => (app.data.printers.length ? [phoneHint(), homePage()].flat().filter(Boolean) : firstPrinter()) },
+  printers: { label: 'Printers', add: ['Add printer', addPrinter], admin: true, top: printersTop, items: printersItems, wrap: printersWrap, empty: firstPrinter },
+  cameras: { label: 'Cameras', items: () => app.data.printers.map(p => ({ id: p.id, key: JSON.stringify([p.name, p.is_out, p.status.online, p.status.state, p.status.working, p.status.doing, p.status.progress, p.status.light]), draw: () => cameraCard(p) })), wrap: () => 'cams', empty: firstPrinter },
+  queue: { label: 'Queue', badge: () => (runs() ? openAsks().length : 0) + app.data.waiting.reduce((a, w) => a + w.copies, 0) + app.data.jobs.filter(j => j.status === 'queued').length, key: queueKey, page: queuePage },
+  projects: { label: 'Projects', add: ['New project', () => projectDialog()], key: projectsKey, page: () => projectsPage(only) },
+  files: { label: 'Files', add: ['Add files', () => picker.click()], key: () => [app.data.files, app.data.shapes, app.data.inbox, app.data.downloads, app.data.desktops.map(d => ({ ...d, seen: 0 }))], page: filesPage },
+  filament: { label: 'Filament', add: ['Add spool', () => spoolDialog(app.data)], key: filamentKey, page: filamentPage },
+  shop: { label: 'Shop', badge: needCount, key: shopKey, page: shopPage },
+  history: { label: 'History', key: () => [app.data.history, app.data.files.length, app.data.prefs], page: historyPage },
+  stats: { label: 'Statistics', key: () => [app.data.history[0]?.ended, app.data.history.length, app.data.history.map(j => j.status + j.reason), app.data.prefs, app.data.printers.map(p => [p.id, p.name])], page: statsPage, after: loadStats },
+  care: { label: 'Maintenance', badge: () => app.data.care.filter(c => c.due).length, key: careKey, page: () => (app.data.printers.length ? carePage() : firstPrinter()) },
+  wall: { label: 'Wall screen', hidden: true, key: wallKey, page: wallPage },
+  setup: { label: 'Settings', key: () => [app.data.printers.map(p => [p.id, p.name, p.host, p.status.online]), app.data.desktops.map(d => [d.id, d.online])], page: () => h('div', { class: 'setup' }, h('p', { class: 'dim' }, 'Loading…')), after: loadSetup },
+};
+
+// ---- the frame around the pages
+function summary() {
+  const { printers, files, spools } = app.data;
+  if (tab === 'printers' || tab === 'cameras') {
+    if (!printers.length) return '';
+    const n = f => printers.filter(p => f(p.status)).length, busy = n(s => ACTIVE.includes(s.state)), off = n(s => !s.online), help = printers.filter(needsYou).length;
+    const next = Math.min(...printers.map(p => (p.status.state === 'printing' && p.status.remaining) || Infinity));
+    return [busy ? `${busy} of ${printers.length} printing` : 'Nothing printing', next < Infinity && `next one done ${clock(next)}`, help && `${help} ${help === 1 ? 'needs' : 'need'} you`, off && `${off} offline`].filter(Boolean).join(', ');
+  }
+  if (tab === 'projects') { const n = app.data.projects.filter(p => !p.closed).length; return n ? `${n} open` : ''; }
+  if (tab === 'files') return '';
+  if (tab === 'queue') { const n = PAGES.queue.badge(), a = runs() ? openAsks().length : 0; return a ? [`${a} ${a === 1 ? 'request' : 'requests'} to answer`, n > a && `${n - a} waiting`].filter(Boolean).join(', ') : n ? `${n} ${n === 1 ? 'print' : 'prints'} waiting` : ''; }
+  if (tab === 'shop') { const n = k => app.data.wants.filter(w => w.state === k).length; return [n(0) && `${n(0)} on the list`, n(1) && `${n(1)} on the way`].filter(Boolean).join(', '); }
+  if (tab === 'care') { const n = PAGES.care.badge(); return n ? `${n} due` : 'Nothing is due'; }
+  if (tab === 'filament') return spools.length ? `${spools.length} ${spools.length === 1 ? 'spool' : 'spools'}, ${grams(spools.reduce((a, s) => a + s.remaining, 0))} left` : '';
+  return '';
+}
+const GROUPS = { Printing: ['home', 'printers', 'cameras', 'queue'], Files: ['projects', 'files'], Filament: ['filament', 'shop'], Insights: ['history', 'stats', 'care'] };
+const PHONE = ['printers', 'cameras', 'queue', 'files', 'filament']; // the rest are behind More, where a phone has no room
+function drawNav() {
+  const here = tab === 'printer' ? 'printers' : tab, all = menuOrder(Object.entries(PAGES).filter(([, p]) => !p.hidden), here);
+  // Section labels over the menu, as long as each section's pages stay together.
+  const groupOf = k => Object.entries(GROUPS).find(([, ks]) => ks.includes(k))?.[0] || '', seq = all.map(([k]) => groupOf(k)).filter((g, i, l) => g !== l[i - 1]), labels = seq.length === new Set(seq).size;
+  $('nav').replaceChildren(...all.flatMap(([k, p], i) => [k === 'setup' && h('hr'), labels && groupOf(k) && groupOf(k) !== groupOf(all[i - 1]?.[0]) && h('p', { class: 'group extra', 'aria-hidden': 'true' }, groupOf(k)), h('button', { 'data-page': k, 'aria-current': k === here && 'page', title: p.label, class: PHONE.includes(k) ? '' : 'extra', onclick: () => app.go(k) }, icon(k), h('span', { class: 'name' }, p.label), h('span', { class: 'badge', hidden: true }))].filter(Boolean)),
+    ...(app.me.admin ? [h('button', { class: 'extra', title: 'Add printer', onclick: addPrinter }, icon('plus'), h('span', { class: 'name' }, 'Add printer'))] : []),
+    h('button', { class: 'more', 'aria-current': !PHONE.includes(here) && 'page', onclick: () => show('More', h('div', { class: 'stack' },
+      all.filter(([k]) => !PHONE.includes(k)).map(([k, p]) => h('button', { class: 'line', onclick: () => { dialog.close(); app.go(k); } }, h('span', { class: 'row' }, icon(k), p.label)))), h('button', { onclick: () => dialog.close() }, 'Close')) }, icon('more'), h('span', { class: 'name' }, 'More'), h('span', { class: 'badge', hidden: true })));
+}
+/** Makes the menu wide or just its pictures. What you pick is remembered on this device. */
+function flipMenu() {
+  const root = document.documentElement, slim = $('aside').offsetWidth < 100;
+  root.dataset.menu = slim ? 'wide' : 'slim';
+  try { localStorage.setItem('menu', root.dataset.menu); } catch { /* private window */ }
+}
+/** The strip along the top: the menu, search, the look and who is signed in. */
+function drawBar() {
+  const look = iconButton(theme.dark() ? 'sun' : 'moon', theme.dark() ? 'Light look' : 'Dark look', () => { theme.set(theme.dark() ? 'light' : 'dark'); drawBar(); if (tab === 'setup') render(true); bar.querySelector('.look').focus(); }, { small: true, cls: 'look' });
+  bar.replaceChildren(iconButton('menu', 'Menu wide or narrow ([)', flipMenu, { small: true, cls: 'flip' }), h('a', { class: 'brand', href: '#printers' }, h('img', { src: '/logo.svg', alt: '', width: '28', height: '28' }), h('span', null, 'Print Bench')),
+    h('button', { class: 'seek', 'aria-label': 'Search (Ctrl+K)', onclick: search }, icon('search'), h('span', null, 'Search'), h('kbd', null, 'Ctrl K')), h('span', { class: 'grow' }), look,
+    h('button', { class: 'me', onclick: () => app.go('setup') }, h('span', { class: 'face' }, icon('person')), h('span', { class: 'clip' }, app.me.person || (app.me.local ? 'This computer' : 'Owner'))));
+}
+function drawBadges() {
+  let hidden = 0;
+  const put = (el, n) => { if (el && el.textContent !== String(n)) el.textContent = String(n); if (el) el.hidden = !n; };
+  for (const [k, p] of Object.entries(PAGES)) if (p.badge) { const n = p.badge(); if (!PHONE.includes(k)) hidden += n; put($(`nav [data-page=${k}] .badge`), n); }
+  put($('nav .more .badge'), hidden);
+}
+let headKey = '';
+/** Everything the search box can do besides finding things. */
+const extras = () => [...Object.entries(PAGES).filter(([k]) => k !== 'care' || app.data.printers.length).map(([k, p]) => ({ pic: k === 'wall' ? 'full' : k, name: p.label, note: 'Page', go: k })),
+  { pic: 'plus', name: 'Add files', note: 'Action', run: () => picker.click() }, { pic: 'plus', name: 'New project', note: 'Action', run: () => projectDialog() }, { pic: 'plus', name: 'Add spool', note: 'Action', run: () => spoolDialog(app.data) },
+  app.data.printers.length > 1 && { pic: 'all', name: 'Control all printers', note: 'Action', run: allDialog }].filter(Boolean);
+const search = () => searchDialog(extras(), { file: f => queueDialog(f), job: j => jobDialog(j) });
+addEventListener('keydown', e => {
+  if (!app.data || dialog.open) return;
+  const typing = e.target.matches?.('input, select, textarea');
+  if (e.key === '[' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); flipMenu(); return; }
+  if ((e.key === 'k' && (e.ctrlKey || e.metaKey)) || (e.key === '/' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey)) { e.preventDefault(); search(); }
+});
+function drawHead(p) {
+  const page = PAGES[tab], pr = tab === 'projects' && app.data.projects.find(x => x.id === only), title = p?.name || pr?.name || page.label, sub = p ? app.data.models[p.model].name : pr ? pr.customer || 'Project' : summary(), key = JSON.stringify([tab, only, title, app.data.printers.map(x => [x.id, x.name]), app.data.spools.length > 0]);
+  // The text changes every minute while printing. Buttons are left alone then, so nobody loses their place.
+  if (key !== headKey) {
+    headKey = key;
+    document.title = `${title} · Print Bench`;
+    const all = app.data.printers, at = p ? all.findIndex(x => x.id === p.id) : 0, hop = (pic, word, by) => { const to = all[(at + by + all.length) % all.length]; return iconButton(pic, `${word}: ${to.name}`, () => app.go(`printer/${to.id}`), { small: true, cls: 'bare' }); };
+    $('#title').replaceChildren(...[(p || pr) && iconButton('back', p ? 'Back to printers' : 'Back to projects', () => app.go(p ? 'printers' : 'projects'), { small: true }), p && all.length > 1 && [hop('left', 'Previous printer', -1), hop('right', 'Next printer', 1)], h('div', { class: 'grow' }, h('h1', null, title), h('p', { class: 'dim', id: 'sub' }))].flat().filter(Boolean));
+    $('#actions').replaceChildren(...[...(p || pr ? [] : [tab === 'printers' && app.data.printers.length > 1 && iconButton('all', 'All printers', allDialog), tab === 'filament' && app.data.spools.length > 0 && iconButton('label', 'Labels', () => labelDialog(app.data.spools)),
+      page.add && (runs() || (tab === 'files' && app.me.role === 'member')) && (!page.admin || app.me.admin) && iconButton('plus', page.add[0], page.add[1], { cls: 'primary' })])].filter(Boolean));
+  }
+  if ($('#sub').textContent !== sub) $('#sub').textContent = sub;
+}
+
+// ---- drawing. Only what changed is replaced, and never in the middle of a click or while something is being filled in.
+let drawn = new Map(), drawnTab, held = false, lastPage = '';
+const typing = el => { const a = document.activeElement; return a?.matches('input:not([type=checkbox]), select') && el.contains(a); };
+/** Makes wrap hold exactly these items, in order, leaving unchanged ones alone. */
+function sync(wrap, items, force) {
+  const old = drawn.get(wrap) || new Map(), next = new Map();
+  items.forEach((item, i) => {
+    const was = old.get(item.id), keep = was && !force && (was.key === item.key || typing(was.el)), el = keep ? was.el : item.draw();
+    next.set(item.id, { key: keep ? was.key : item.key, el });
+    if (was && was.el !== el && was.el.parentNode === wrap) {
+      const inside = e => [...e.querySelectorAll('button, input, select')], at = was.el.contains(document.activeElement) ? inside(was.el).indexOf(document.activeElement) : -1;
+      was.el.replaceWith(el);
+      if (at >= 0) inside(el)[at]?.focus({ preventScroll: true });
+    } else if (wrap.children[i] !== el) wrap.insertBefore(el, wrap.children[i] || null);
+  });
+  for (const [id, o] of old) if (!next.has(id)) o.el.remove();
+  drawn.set(wrap, next);
+}
+function render(force) {
+  const { data } = app;
+  if (!data || (!force && held)) return;
+  const p = tab === 'printer' ? data.printers.find(x => x.id === only) : null;
+  if (tab === 'projects' && only && !data.projects.some(x => x.id === only)) { only = 0; history.replaceState(null, '', '#projects'); }
+  if (tab === 'printer' && !p) { tab = 'printers'; only = 0; history.replaceState(null, '', '#printers'); }
+  $('#notice').textContent = data.notice; $('#notice').hidden = !data.notice;
+  const now = `${tab}/${only}`, page = PAGES[tab];
+  if (drawnTab !== now) { drawnTab = now; forgetViews(); drawn = new Map(); lastPage = ''; main.replaceChildren(); drawNav(); const wall = tab === 'wall'; if (document.body.classList.toggle('wall', wall) || !wall) stayAwake(wall); }
+  drawHead(p); drawBadges();
+  const into = (parent, cls) => parent.querySelector(`:scope > .${cls.replaceAll(' ', '.')}`) || parent.appendChild(h('div', { class: cls }));
+  if (p) {
+    const wrap = into(main, 'detail');
+    printerPanels(p).forEach((list, i) => sync(into(wrap, ['colA', 'colB', 'colC'][i]), list, force));
+  } else if (page.items && data.printers.length) {
+    if (lastPage) { main.replaceChildren(); lastPage = ''; }
+    if (page.top) sync(into(main, 'top'), page.top(), force);
+    const cls = page.wrap(), other = [...main.children].find(e => e.className !== 'top' && e.className !== cls);
+    if (other) { drawn.delete(other); other.remove(); }
+    sync(into(main, cls), page.items(), force);
+  } else {
+    const key = page.items ? 'empty' : JSON.stringify(page.key());
+    if ((key === lastPage || typing(main)) && !force && main.childElementCount) return;
+    lastPage = key; drawn = new Map();
+    main.replaceChildren(...[page.items ? page.empty() : page.page()].flat()); page.after?.();
+  }
+  if (scanned) { const s = data.spools.find(x => x.id === scanned); scanned = 0; if (s) spoolDialog(data, s); else toast('That spool is no longer in your list.'); }
+}
+app.render = render;
+app.menu = () => { drawNav(); drawBadges(); };
+app.pages = () => Object.entries(PAGES).filter(([, p]) => !p.hidden).map(([k, p]) => [k, p.label]);
+app.go = to => { if (location.hash.slice(1) === to) render(true); else location.hash = to; };
+navigator.serviceWorker?.addEventListener('message', e => { if (typeof e.data?.go === 'string') app.go(e.data.go); }); // an alert was tapped
+addEventListener('hashchange', () => { readHash(); if (dialog.open) dialog.close(); render(true); scrollTo(0, 0); });
+addEventListener('pointerdown', () => { held = true; });
+for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, () => setTimeout(() => { held = false; render(); }, 50));
+addEventListener('focusout', () => setTimeout(render, 0));
+
+// ---- adding files
+async function addFiles(list) {
+  if (!app.data) return;
+  const into = tab === 'files' ? files.folder : null;
+  let n = 0, last;
+  for (const f of list) {
+    toast(`Adding ${f.name}…`);
+    try { last = await api('POST', `/api/files?name=${encodeURIComponent(f.name)}${into ? `&folder=${encodeURIComponent(into)}` : ''}`, f); n++; } catch (e) { toast(`${f.name}: ${e.message}`); return; }
+  }
+  if (n) { toast(n === 1 ? 'File added' : `${n} files added`); files.kind = last.shape ? 'models' : 'sliced'; files.folder = into; files.q = ''; app.go('files'); }
+}
+picker.addEventListener('change', () => { addFiles([...picker.files]); picker.value = ''; });
+addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('dragging'); });
+addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('dragging'); });
+addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('dragging'); if (e.dataTransfer.files.length) addFiles([...e.dataTransfer.files]); });
+
+// ---- signing in and staying connected
+let events, retry;
+/** The first message holds everything. Later ones hold only what changed. */
+function fold(old, news) {
+  if (!old || !news.order) return { ...old, ...news };
+  const { order, printers, ...rest } = news, known = new Map([...old.printers, ...printers].map(p => [p.id, p]));
+  return { ...old, ...rest, printers: order.map(id => known.get(id)) };
+}
+let version;
+async function start() {
+  clearTimeout(retry);
+  events?.close();
+  try { app.me = await api('GET', '/api/me'); } catch { $('#lost').hidden = false; retry = setTimeout(start, 3000); return; }
+  // Print Bench was updated while this page was open: load the new page, unless something is being filled in.
+  version ??= app.me.version;
+  if (app.me.version && version !== app.me.version && !dialog.open) { location.reload(); return; }
+  $('#lost').hidden = true;
+  document.body.classList.toggle('out', !app.me.signedIn);
+  if (!app.me.signedIn) {
+    app.data = null; drawnTab = null; headKey = ''; document.body.classList.remove('wall');
+    if (dialog.open) dialog.close();
+    $('#title').replaceChildren(); $('#actions').replaceChildren(); bar.replaceChildren();
+    main.replaceChildren(signInForm(start, app.me.setup));
+    return;
+  }
+  quality.local = app.me.local; hooks.look = !runs(); headKey = ''; drawBar(); loadSlicers();
+  let first = true;
+  events = new EventSource('/api/events');
+  events.onmessage = e => { app.data = fold(first ? null : app.data, JSON.parse(e.data)); first = false; $('#lost').hidden = true; render(); };
+  events.onerror = () => { events.close(); $('#lost').hidden = false; clearTimeout(retry); retry = setTimeout(start, 3000); };
+}
+hooks.signedOut = start;
+// Phones drop the connection while the app is in the background, so catch up at once on return.
+// After half a minute out of sight the connection is closed to save data and battery. Alerts still arrive.
+let away;
+document.addEventListener('visibilitychange', () => {
+  clearTimeout(away);
+  if (document.hidden) away = setTimeout(() => { clearTimeout(retry); events?.close(); }, 30000);
+  else if (app.me?.signedIn && events?.readyState !== 1) start();
+});
+history.scrollRestoration = 'manual'; // pages are drawn after the browser would restore an old position
+readHash();
+start();

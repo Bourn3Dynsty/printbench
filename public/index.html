@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#ffffff">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icon-180.png">
+  <title>Print Bench</title>
+  <link rel="icon" href="/logo.svg" type="image/svg+xml">
+  <link rel="icon" href="/favicon.png" sizes="32x32">
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="modulepreload" href="/ui.js">
+  <link rel="modulepreload" href="/common.js">
+  <link rel="modulepreload" href="/live.js">
+  <link rel="modulepreload" href="/jobs.js">
+  <link rel="modulepreload" href="/printer.js">
+  <link rel="modulepreload" href="/printers.js">
+  <link rel="modulepreload" href="/fleet.js">
+  <link rel="modulepreload" href="/queue.js">
+  <link rel="modulepreload" href="/care.js">
+  <link rel="modulepreload" href="/library.js">
+  <link rel="modulepreload" href="/temps.js">
+  <link rel="modulepreload" href="/stats.js">
+  <link rel="modulepreload" href="/tally.js">
+  <link rel="modulepreload" href="/setup.js">
+  <link rel="modulepreload" href="/connect.js">
+  <link rel="modulepreload" href="/spools.js">
+  <link rel="modulepreload" href="/match.js">
+  <link rel="modulepreload" href="/home.js">
+  <link rel="modulepreload" href="/projects.js">
+  <link rel="modulepreload" href="/cost.js">
+  <link rel="modulepreload" href="/plan.js">
+  <link rel="modulepreload" href="/timeline.js">
+  <link rel="modulepreload" href="/viewer.js">
+  <link rel="modulepreload" href="/wall.js">
+  <link rel="modulepreload" href="/search.js"><link rel="modulepreload" href="/many.js"><link rel="modulepreload" href="/asks.js"><link rel="modulepreload" href="/art.js">
+<link rel="modulepreload" href="/finder.js">
+<link rel="modulepreload" href="/desk.js">
+<link rel="modulepreload" href="/phone.js">
+  <link rel="modulepreload" href="/programs.js">
+  <link rel="modulepreload" href="/buy.js">
+  <link rel="modulepreload" href="/parts.js">
+  <link rel="modulepreload" href="/goods.js">
+  <link rel="modulepreload" href="/deals.js">
+  <link rel="modulepreload" href="/trends.js">
+  <link rel="modulepreload" href="/friendlinks.js">
+  <link rel="modulepreload" href="/filament.js">
+</head>
+<body>
+  <aside>
+    <a class="brand" href="#printers"><img src="/logo.svg" alt="" width="32" height="32"><span>Print Bench</span></a>
+    <nav aria-label="Sections"></nav>
+  </aside>
+  <div id="bar"></div>
+  <div id="page">
+    <header><div id="title"></div><div id="actions"></div></header>
+    <p id="lost" class="banner" role="status" hidden>Can't reach Print Bench. Check that the computer it runs on is switched on and, if you're away from home, that Tailscale is connected on this device. Trying again…</p>
+    <p id="notice" class="banner" role="status" hidden></p>
+    <main></main>
+  </div>
+  <dialog></dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <input id="picker" type="file" accept=".3mf,.gcode,.gco,.g,.stl,.step,.stp,.obj" multiple hidden>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

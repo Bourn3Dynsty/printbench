@@ -1,0 +1,12 @@
+# Never in git: your printers' access codes, files and history live in data/.
+node_modules/
+data/
+*.db
+*.db-*
+.env
+*.log
+# Sliced files dropped in for the app to pick up
+inbox/*
+!inbox/README.txt
+# This PC's own settings for the coding tools
+.claude/

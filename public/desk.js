@@ -1,0 +1,78 @@
+// Your desktop, when Print Bench runs on a server: connecting it, what it may do, and moving everything over.
+import { h, api, open, show, dialog, field, toast, ask } from './ui.js';
+import { app } from './common.js';
+
+const when = t => (t ? `Last seen ${new Date(t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}` : 'Not started yet');
+const save = (blob, name) => { const url = URL.createObjectURL(blob); h('a', { href: url, download: name }).click(); setTimeout(() => URL.revokeObjectURL(url), 60000); };
+/** A switch that asks the desktop itself, and goes back if it says no. */
+const flip = (label, about, on, send) => h('label', { class: 'line' }, h('span', null, label, about && h('small', null, about)), h('input', { type: 'checkbox', role: 'switch', checked: on, onchange: async e => {
+  const { target } = e, want = target.checked;
+  target.disabled = true;
+  try { await send(want); toast(want ? 'On' : 'Off'); } catch (x) { target.checked = !want; toast(x.message); } finally { target.disabled = false; }
+} }));
+export const downloadSwitch = d => flip(app.data.desktops.length > 1 ? `Add my downloads from ${d.name} by itself` : 'Add my downloads by itself', 'New STL, 3MF, STEP, OBJ and G-code files, and models inside zip files', d.downloads, on => api('POST', `/api/desktops/${d.id}`, { do: 'downloads', on }));
+
+export function connectDesktop(done = () => {}) {
+  const known = new Set(app.data.desktops.map(d => d.id));
+  let made = false;
+  const { form } = open('Connect a desktop', [
+    h('p', null, 'Do this on the PC where you slice. It needs Windows and Node.js 22.13 or newer.'),
+    /^(localhost|127\.)/.test(location.hostname) && h('p', { class: 'note' }, "You opened Print Bench as localhost, which only works on this machine. To connect another PC, open this page with the server's address first."),
+    field('Name of this desktop', h('input', { name: 'name', required: true, maxlength: '40', placeholder: 'Main desktop', autocomplete: 'off' })),
+  ], 'Download', async d => {
+    const r = await fetch('/api/desktops', { method: 'POST', headers: { 'X-Print-Bench': '1' }, body: JSON.stringify({ name: d.get('name'), url: location.origin }) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Something went wrong.');
+    save(await r.blob(), 'Print Bench Desktop.zip'); made = true;
+  });
+  form.addEventListener('submit', () => dialog.addEventListener('close', () => { if (made) waitFor(known, done); }, { once: true }), { once: true });
+}
+function waitFor(known, done) {
+  const state = h('p', { class: 'note', role: 'status' }, 'Waiting for your desktop to connect…');
+  show('Start it on your desktop', [h('ol', { class: 'plain' },
+    h('li', null, 'Right-click the downloaded zip, choose Extract All, and put the folder somewhere it can stay.'),
+    h('li', null, 'Open Print Bench Desktop in that folder. If Windows warns about it, choose More info, then Run anyway.'),
+    h('li', null, 'Leave its window open, or minimize it. Delete the zip: it holds the key for this desktop.')), state], h('button', { class: 'primary', onclick: () => dialog.close() }, 'Done'));
+  const look = setInterval(() => { const d = app.data.desktops.find(x => !known.has(x.id) && x.online); if (d) { state.textContent = `${d.name} is connected.`; clearInterval(look); } }, 700);
+  dialog.addEventListener('close', () => { clearInterval(look); done(); }, { once: true });
+}
+
+export async function desktopCard(reload) {
+  const { desktops, version } = await api('GET', '/api/desktops');
+  const server = d => h('li', { class: 'row between' }, h('div', { class: 'grow' }, h('p', null, d.name), h('p', { class: 'dim small' }, d.online ? `Connected. It can slice for: ${d.slices.map(m => app.data.models[m].name).join(', ') || 'no printer yet'}` : `Not running. ${when(d.seen)}`)), h('button', { class: 'danger', 'aria-label': `Remove ${d.name}`, onclick: () => ask(`Remove ${d.name}?`, 'It comes back when the server restarts, for as long as its container is set up.', 'Remove', async () => { await api('DELETE', `/api/keys/${d.id}`); reload(); }) }, 'Remove'));
+  const one = d => d.service ? server(d) : h('li', { class: 'stack' }, h('div', { class: 'row between' }, h('div', { class: 'grow' }, h('p', { class: 'clip' }, d.name), h('p', { class: 'dim small' }, d.online ? `Connected${d.slicers.length ? `, with ${d.slicers.map(s => s.name).join(', ')}` : '. No slicer was found there.'}` : `Not connected. ${when(d.seen)}`)),
+    h('button', { class: 'danger', 'aria-label': `Remove ${d.name}`, onclick: () => ask(`Remove ${d.name}?`, 'It can no longer connect. Files it sent stay here.', 'Remove', async () => { await api('DELETE', `/api/keys/${d.id}`); reload(); }) }, 'Remove')),
+  d.online && [d.folder && h('p', { class: 'dim small' }, 'Sliced files and models saved in this folder are sent here: ', h('code', null, d.folder)), downloadSwitch(d),
+    d.autostart !== null && flip('Start with Windows', 'So it is there whenever you sign in to that PC', d.autostart, on => api('POST', `/api/desktops/${d.id}`, { do: 'autostart', on })),
+    d.version && d.version !== version && h('p', { class: 'note' }, 'There is a newer version for this desktop. ', h('a', { href: '/api/desktops/kit', download: 'Print Bench Desktop.zip' }, 'Download it'), ', close the window there, and extract it over the old folder. It stays connected.')]);
+  return h('section', { class: 'panel', 'aria-label': 'Your desktop' }, h('h2', null, 'Your desktop'),
+    h('p', { class: 'dim' }, 'A small helper for the PC where you slice. Open in slicer starts your slicer there, and what you save in its folder is sent here, also from Bambu Studio.'),
+    desktops.length > 0 && h('ul', { class: 'queue' }, desktops.map(one)),
+    h('div', null, h('button', { class: desktops.length ? '' : 'primary', onclick: () => connectDesktop(reload) }, 'Connect a desktop')));
+}
+
+// ---- moving
+const download = () => h('a', { class: 'button', href: '/api/move', download: '' }, 'Download everything');
+export function moveCard() {
+  if (!app.me.web) {
+    return h('section', { class: 'panel', 'aria-label': 'Move to a server' }, h('h2', null, 'Move to a server'), h('p', { class: 'dim' }, 'Takes your printers, files, history, filament and timelapses to Print Bench on a server, in one file.'),
+      h('ol', { class: 'plain' }, h('li', null, 'Download everything here.'), h('li', null, 'Close Print Bench on this PC, and turn off Start Print Bench when I sign in to Windows. Two copies would both control the printers.'), h('li', null, 'On the server, open Settings and choose Bring it over.')),
+      h('p', { class: 'note' }, "The file holds your printers' access codes. Delete it when you are done."), h('div', null, download()));
+  }
+  return h('section', { class: 'panel', 'aria-label': 'Move or copy everything' }, h('h2', null, 'Move or copy everything'), h('p', { class: 'dim' }, 'Bring over your printers, files and history from Print Bench on a PC, or keep a full copy of this server somewhere else.'),
+    h('div', { class: 'row' }, h('button', { onclick: bringOver }, 'Bring it over'), download()), h('p', { class: 'dim small' }, "The file holds your printers' access codes, so keep it private."));
+}
+export function bringOver() {
+  const file = h('input', { type: 'file', accept: '.zip', required: true }), busy = h('p', { class: 'note', role: 'status', hidden: true }, 'Uploading. Keep this page open.');
+  let found = null;
+  const { form } = open('Bring everything over', [h('p', null, 'In Print Bench on your PC, open Settings, Move to a server, and choose Download everything. Then close Print Bench there.'), field('The file from your PC', file),
+    h('p', { class: 'note' }, 'This replaces the printers, files and history on this server. Your password here and connected desktops stay.'), busy],
+  'Bring it over', async () => { busy.hidden = false; try { found = await api('POST', '/api/move', file.files[0]); } finally { busy.hidden = true; } });
+  form.addEventListener('submit', () => dialog.addEventListener('close', async () => {
+    if (!found) return;
+    const n = (x, w) => `${x} ${x === 1 ? w : `${w}s`}`, text = h('p', { role: 'status' }, 'Starting again with your data…');
+    show('Almost there', [h('p', null, `Found ${n(found.printers, 'printer')}, ${n(found.files, 'file')} and ${n(found.jobs, 'print')}.`), text], h('button', { class: 'primary', onclick: () => location.reload() }, 'Sign in again'));
+    for (let i = 0; i < 60; i++) { await new Promise(r => setTimeout(r, 1500)); const me = await fetch('/api/me').then(r => r.json(), () => null); if (me && !me.signedIn) return location.reload(); }
+    text.textContent = 'This takes longer than expected. Check that the server started again: docker compose ps';
+  }, { once: true }), { once: true });
+}
+export const bringLink = () => app.me.web && app.me.admin && h('button', { onclick: bringOver }, 'Bring it over from my PC');

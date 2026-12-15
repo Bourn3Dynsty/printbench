@@ -1,0 +1,184 @@
+// The Settings page: printers, how the app looks and behaves, phone access, alerts and signed-in devices. Also the sign-in form.
+import { $, h, api, act, open, field, select, toast, hooks } from './ui.js';
+import { app, choices, stateOf, iconButton, theme } from './common.js';
+import { programsCard, peopleCard, ownPasswordCard } from './programs.js';
+import { friendsCard } from './friendlinks.js';
+import { desktopCard, moveCard } from './desk.js';
+import { menuDialog, logDialog } from './shop.js';
+import { subscription, alertCard, appCard } from './phone.js';
+import { printerDialog, checkPrinter, addPrinter } from './jobs.js';
+
+const card = (title, ...kids) => h('section', { class: 'panel', 'aria-label': title }, h('h2', null, title), kids);
+const then = (fn, anyone) => act(async () => { await fn(); await loadSetup(); }, anyone);
+const out = (href, text) => h('a', { href, target: '_blank', rel: 'noopener noreferrer' }, text);
+
+export async function loadSetup() {
+  let st, sub = null, hooks2 = null, programs = null, people = null, desk = null;
+  try {
+    sub = await subscription().catch(() => null);
+    st = await api('GET', `/api/setup${sub ? `?endpoint=${encodeURIComponent(sub.endpoint)}` : ''}`);
+    if (app.me.admin) [{ hooks: hooks2 }, programs, people, desk] = await Promise.all([api('GET', '/api/hooks'), programsCard(loadSetup), peopleCard(loadSetup), app.me.web && desktopCard(loadSetup)]);
+  } catch (e) { $('.setup')?.replaceChildren(h('p', { class: 'error' }, e.message)); return; }
+  $('.setup')?.replaceChildren(...[app.me.admin && printersCard(), app.me.admin && friendsCard(loadSetup), desk, programs, app.me.person && ownPasswordCard(() => hooks.signedOut()), lookCard(), app.me.admin && printingCard(), app.me.admin && presetCard(), app.me.admin && costCard(),
+    ...(st.web ? [appCard(st), alertCard(st, sub, loadSetup), app.me.admin && people, devicesCard(st), app.me.admin && passwordCard(), signOutCard(st)]
+      : st.local ? [phoneCard(st), alertCard(st, sub, loadSetup), people, devicesCard(st), st.autostart !== null && startCard(st)] : [appCard(st), alertCard(st, sub, loadSetup), signOutCard(st)]), hooks2 && hookCard(hooks2), app.me.admin && logCard(), app.me.admin && moveCard()].filter(Boolean));
+}
+
+function printersCard() {
+  const { printers, models } = app.data;
+  return card('Printers', printers.length ? h('ul', { class: 'queue' }, printers.map(p => h('li', null, h('div', { class: 'row between' },
+    h('div', { class: 'grow' }, h('p', { class: 'clip' }, p.name), h('p', { class: 'dim small clip num' }, `${models[p.model].name.replace('Bambu Lab ', '')}, ${p.host}`)),
+    !p.status.online && stateOf(p), h('button', { 'aria-label': `Check ${p.name}`, onclick: () => checkPrinter(p) }, 'Check'), h('button', { 'aria-label': `Edit ${p.name}`, onclick: () => printerDialog(p) }, 'Edit'))))) : h('p', { class: 'dim' }, 'None yet.'),
+  h('div', null, h('button', { onclick: addPrinter }, 'Add printer')));
+}
+
+const logCard = () => card('Activity log', h('p', { class: 'dim' }, 'Who did what in Print Bench: prints, controls, files, people and settings.'), h('div', null, h('button', { onclick: logDialog }, 'Open the log')));
+function lookCard() {
+  return card('Look', h('p', { class: 'dim' }, 'Only for this device.'), choices('Look', [['auto', 'Same as device'], ['light', 'Light'], ['dark', 'Dark']], theme.get(), theme.set), h('div', null, h('button', { onclick: menuDialog }, 'Change the menu')));
+}
+
+function printingCard() {
+  const { prefs } = app.data;
+  return h('form', { class: 'panel', 'aria-label': 'Heat and pictures', onsubmit: async e => {
+    e.preventDefault();
+    const d = new FormData(e.target);
+    try { await api('POST', '/api/prefs', { heatOff: +d.get('heatOff'), film: !!d.get('film') }); toast('Saved'); } catch (x) { toast(x.message); }
+  } }, h('h2', null, 'Heat and pictures'),
+  field('Turn forgotten heat off after', select('heatOff', [[15, '15 minutes'], [30, '30 minutes'], [60, '1 hour'], [120, '2 hours']], prefs.heatOff), 'For heat turned on here while nothing is printing.'),
+  h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'film', checked: prefs.film }), h('span', null, 'Make a timelapse of every print', h('small', { class: 'dim', style: 'display:block' }, 'Print Bench takes a picture from time to time while printing. The last 100 are kept and show up under History.'))),
+  h('div', null, h('button', null, 'Save')));
+}
+
+/** The quick buttons for heating up. */
+function presetCard() {
+  const rows = h('div', { class: 'presets' }), n = (name, v, max, label) => h('input', { name, type: 'number', min: '0', max, value: String(v), required: true, inputmode: 'numeric', 'aria-label': label });
+  const add = ([t, a, b] = ['', 200, 60]) => {
+    const row = [h('input', { name: 'name', required: true, maxlength: '20', value: t, placeholder: 'TPU', 'aria-label': 'Name' }), n('nozzle', a, '350', 'Nozzle (°C)'), n('bed', b, '120', 'Bed (°C)'), iconButton('trash', 'Remove this preset', () => row.forEach(x => x.remove()), { small: true })];
+    rows.append(...row);
+    return row[0];
+  };
+  app.data.prefs.presets.forEach(add);
+  return h('form', { class: 'panel', 'aria-label': 'Heat presets', onsubmit: async e => {
+    e.preventDefault();
+    const d = new FormData(e.target), a = d.getAll('nozzle'), b = d.getAll('bed');
+    try { await api('POST', '/api/prefs', { presets: d.getAll('name').map((t, i) => [t, +a[i], +b[i]]) }); toast('Saved'); } catch (x) { toast(x.message); }
+  } }, h('h2', null, 'Heat presets'), h('p', { class: 'dim' }, 'The quick buttons for heating up a printer.'),
+  h('div', { class: 'presets head', 'aria-hidden': 'true' }, ['Name', 'Nozzle °C', 'Bed °C', ''].map(t => h('span', { class: 'dim small' }, t))), rows,
+  h('div', { class: 'row' }, h('button', null, 'Save'), h('button', { type: 'button', onclick: () => add().focus() }, 'Add a preset')));
+}
+
+function costCard() {
+  const { prefs, printers } = app.data, n = (name, value, max) => h('input', { name, type: 'number', min: '0', max, step: 'any', inputmode: 'decimal', value: value ? String(value) : '', placeholder: 'Not set' });
+  return h('form', { class: 'panel', 'aria-label': 'Costs', onsubmit: async e => {
+    e.preventDefault();
+    const d = new FormData(e.target), v = k => +d.get(k) || 0;
+    try { await api('POST', '/api/prefs', { price: v('price'), currency: d.get('currency'), kwh: v('kwh'), labor: v('labor'), markup: v('markup'), machines: Object.fromEntries(printers.map(p => [p.id, [v(`w${p.id}`), v(`h${p.id}`)]])) }); toast('Saved'); } catch (x) { toast(x.message); }
+  } }, h('h2', null, 'Costs'), h('p', { class: 'dim' }, 'Fill in what you want counted. Each print keeps the cost it had when it ended.'),
+  h('div', { class: 'pair' }, field('Filament per kg', n('price', prefs.price, '10000'), 'A spool with its own price uses that.'), field('Currency', h('input', { name: 'currency', maxlength: '4', value: prefs.currency }))),
+  h('div', { class: 'pair' }, field('Electricity per kWh', n('kwh', prefs.kwh, '100')), field('Your time per hour', n('labor', prefs.labor, '10000'), 'For the price of a project.')),
+  h('div', { class: 'pair' }, field('Markup (%)', n('markup', prefs.markup, '1000'), 'For the price of a project.')),
+  printers.length > 0 && h('div', { class: 'machines' }, h('span', { class: 'dim small' }, 'Printer'), h('span', { class: 'dim small' }, 'Average watts'), h('span', { class: 'dim small' }, 'Wear per hour'), printers.map(p => { const [w, c] = prefs.machines[p.id] || [], a = n(`w${p.id}`, w, '5000'), b = n(`h${p.id}`, c, '1000'); a.setAttribute('aria-label', `${p.name}, average watts`); b.setAttribute('aria-label', `${p.name}, wear per hour`); return [h('span', { class: 'clip' }, p.name), a, b]; })),
+  printers.length > 0 && h('p', { class: 'dim small' }, 'A plug that measures power shows the average watts over a print. For wear, divide what the printer cost by the hours you expect from it.'),
+  h('div', null, h('button', null, 'Save')));
+}
+
+function passwordCard() {
+  return card('Password', h('div', null, h('button', { onclick: () => passwordDialog(true, true) }, 'Change password')));
+}
+
+function passwordDialog(has, web) {
+  open(has ? 'Change the password' : 'Set a password', [
+    h('p', null, has ? 'Every phone and browser will need to sign in again.' : "You will type this once on each phone. Use one you don't use anywhere else."),
+    web && field('Current password', h('input', { name: 'current', type: 'password', required: true, autocomplete: 'current-password' })),
+    field(web ? 'New password' : 'Password', h('input', { name: 'password', type: 'password', minlength: '10', maxlength: '200', required: true, autocomplete: 'new-password' }), 'At least 10 characters.'),
+  ], 'Save password', async d => { await api('POST', '/api/setup/password', { password: d.get('password'), current: d.get('current') }); if (web) hooks.signedOut(); else await loadSetup(); });
+}
+
+function phoneCard({ phone, hasPassword, qr }) {
+  const help = h('div', { class: 'stack', hidden: true });
+  const turn = on => act(async () => {
+    try { await api('POST', '/api/setup/phone', { on }); await loadSetup(); } catch (e) {
+      if (!e.link && !e.command) throw e;
+      help.hidden = false;
+      help.replaceChildren(h('p', { class: 'note' }, e.message), e.link ? out(e.link, 'Open Tailscale') : h('code', null, e.command));
+    }
+  });
+  const step = (done, title, ...kids) => h('li', { class: done ? 'done' : '' }, h('h3', null, title), kids);
+  return card('Use it from your phone, anywhere',
+    phone.public && h('p', { class: 'error' }, 'Tailscale Funnel is on for this address, so it can be reached from the public internet. Turn Funnel off in Tailscale.'),
+    h('ol', { class: 'steps' },
+      step(hasPassword, 'Set a password', h('div', null, h('button', { class: hasPassword ? '' : 'primary', onclick: () => passwordDialog(hasPassword) }, hasPassword ? 'Change password' : 'Set password'))),
+      step(phone.running, 'Connect this PC with Tailscale', phone.running ? h('p', { class: 'dim' }, 'Connected.') : [
+        h('p', { class: 'dim' }, phone.installed ? 'Tailscale is installed. Open it from the Windows tray and sign in.'
+          : 'Tailscale is an app that makes a private link between your own devices. Install it on this PC and on your phone, and sign in to both with the same account.'),
+        h('div', { class: 'row' }, !phone.installed && out('https://tailscale.com/download', 'Get Tailscale'), h('button', { onclick: then(async () => {}) }, 'Check again'))]),
+      step(phone.on, 'Turn on phone access', phone.taken && h('p', { class: 'note' }, 'Tailscale on this PC already shares something else at this address.'),
+        h('div', null, h('button', { class: phone.on ? '' : 'primary', disabled: !phone.running || !hasPassword, onclick: turn(!phone.on) }, phone.on ? 'Turn off' : 'Turn on')), help),
+      step(false, 'Open it on your phone', phone.on
+        ? h('div', { class: 'now' }, h('img', { class: 'qr', src: qr, alt: 'QR code for the address' }), h('div', { class: 'stack' }, out(phone.url, phone.url),
+          h('p', { class: 'dim' }, 'Scan this with Tailscale connected on the phone, then sign in. Add it to your home screen from the browser menu (on iPhone, Share > Add to Home Screen), and open it from there to turn on alerts.')))
+        : h('p', { class: 'dim' }, 'A code to scan appears here once the steps above are done.'))));
+}
+
+const topic = () => `https://ntfy.sh/print-bench-${[...crypto.getRandomValues(new Uint8Array(12))].map(b => (b % 36).toString(36)).join('')}`;
+const KIND = { done: 'Finished prints', problem: 'Problems', start: 'Started prints', layer: 'First layer done', progress: 'Progress at 25, 50 and 75%', care: 'Maintenance due', ask: 'Print requests', tips: 'AI advice after a failed print', deals: 'Daily filament prices' }, STYLE = [['discord', 'Discord'], ['slack', 'Slack'], ['ntfy', 'ntfy (phone app)'], ['json', 'Something else (JSON)']];
+/** Messages to a chat channel or another program. The address itself is never shown again. */
+function hookCard(list) {
+  const ntfy = h('p', { class: 'note', hidden: true }, 'Install the ntfy app on your phone and subscribe to this topic there. Anyone who knows the address can read the messages, so keep it to yourself. This works without an encrypted address.');
+  const where = e => { const on = e.target.value === 'ntfy', box = e.target.form.elements.url; ntfy.hidden = !on; if (on && !box.value) box.value = topic(); };
+  const add = () => open('Send messages somewhere', [
+    h('div', { class: 'pair' }, field('Where', select('style', STYLE, 'discord', { onchange: where })), field('Name', h('input', { name: 'name', required: true, maxlength: '40', placeholder: 'Workshop channel' }))),
+    field('Webhook address', h('input', { name: 'url', type: 'url', required: true, maxlength: '500', autocomplete: 'off', placeholder: 'https://' }), 'In Discord: channel settings, Integrations, Webhooks. In Slack: an app with Incoming Webhooks. Treat it like a password.'),
+    h('div', { class: 'stack' }, Object.entries(KIND).map(([k, t]) => h('label', { class: 'check' }, h('input', { type: 'checkbox', name: k, checked: ['done', 'problem', 'care', 'ask'].includes(k) }), h('span', null, t)))),
+    ntfy, h('p', { class: 'note' }, 'Printer and print names are sent to that service.'),
+  ], 'Add', async d => { await api('POST', '/api/hooks', { name: d.get('name'), url: d.get('url'), style: d.get('style'), kinds: Object.keys(KIND).filter(k => d.get(k)) }); await loadSetup(); });
+  const text = () => open('Text my phone', [
+    h('p', { class: 'dim small' }, 'Texts are sent through Twilio, from a phone number you rent there (about a dollar a month, plus about a cent a text in the US). Sign up at twilio.com, get a number, then copy the Account SID and Auth Token from the Twilio console. US numbers need Twilio\'s texting registration before texts arrive.'),
+    h('div', { class: 'pair' }, field('Account SID', h('input', { name: 'sid', required: true, autocomplete: 'off', spellcheck: 'false', maxlength: '40', placeholder: 'AC…' })), field('Auth Token', h('input', { name: 'token', type: 'password', required: true, autocomplete: 'off', maxlength: '40' }))),
+    h('div', { class: 'pair' }, field('Twilio number', h('input', { name: 'from', type: 'tel', required: true, maxlength: '20', placeholder: '+15551234567' })), field('Your mobile', h('input', { name: 'to', type: 'tel', required: true, maxlength: '20', placeholder: '+15557654321' }))),
+    h('div', { class: 'stack' }, Object.entries(KIND).map(([k, t]) => h('label', { class: 'check' }, h('input', { type: 'checkbox', name: k, checked: ['done', 'problem', 'tips'].includes(k) }), h('span', null, t)))),
+    h('p', { class: 'note' }, 'Printer and print names go to Twilio and your phone company. Each text costs a little, so leave progress off.'),
+  ], 'Add', async d => { await api('POST', '/api/hooks', { style: 'sms', name: 'Texts', sid: d.get('sid'), token: d.get('token'), from: d.get('from'), to: d.get('to'), kinds: Object.keys(KIND).filter(k => d.get(k)) }); await loadSetup(); });
+  return card('Texts, Discord, Slack, ntfy and other programs', h('p', { class: 'dim' }, 'A text or message when a print finishes or fails, a printer reports an error, or maintenance is due. It works for every printer.'),
+    list.length > 0 && h('ul', { class: 'queue' }, list.map(x => h('li', null, h('div', { class: 'row between' }, h('div', { class: 'grow' }, h('p', { class: 'clip' }, x.name), h('p', { class: 'dim small clip' }, `${x.host}: ${x.kinds.map(k => (/^AI/.test(KIND[k]) ? KIND[k] : KIND[k].toLowerCase())).join(', ')}`)),
+      h('button', { 'aria-label': `Test ${x.name}`, onclick: act(async () => { await api('POST', `/api/hooks/${x.id}/test`, {}); toast('Test message sent'); }) }, 'Test'), h('button', { class: 'danger', 'aria-label': `Remove ${x.name}`, onclick: then(() => api('DELETE', `/api/hooks/${x.id}`)) }, 'Remove'))))),
+    h('div', { class: 'row' }, h('button', { class: 'primary', onclick: text }, 'Text my phone'), h('button', { onclick: add }, 'Add another service')));
+}
+
+function devicesCard({ sessions }) {
+  return card('Signed-in devices', !sessions.length ? h('p', { class: 'dim' }, 'None yet.') : h('ul', { class: 'queue' }, sessions.map(x => h('li', null, h('div', { class: 'row between' },
+    h('div', { class: 'grow' }, h('p', null, x.person ? `${x.person}: ${x.name}` : x.name, x.me && h('span', { class: 'tag' }, 'This one')), h('p', { class: 'dim small' }, `Last used ${new Date(x.seen).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`)),
+    !x.me && app.me.admin && h('button', { class: 'danger', onclick: then(() => api('DELETE', `/api/sessions/${x.id}`)) }, 'Sign out'))))));
+}
+
+function startCard({ autostart }) {
+  return card('Keep it running',
+    h('p', { class: 'dim' }, 'Cameras, alerts and phone access only work while this PC is on and awake. Set sleep to Never in Windows power settings if you want it always available.'),
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: autostart, onchange: async e => {
+      const { target } = e;
+      try { await api('POST', '/api/setup/autostart', { on: target.checked }); } catch (x) { target.checked = !target.checked; toast(x.message); }
+    } }), h('span', null, 'Start Print Bench when I sign in to Windows')));
+}
+
+function signOutCard({ web }) {
+  return card('This device', !web && h('p', { class: 'dim' }, 'Printers and phone access are set up in Print Bench on your PC.'), h('div', null, h('button', { onclick: act(async () => {
+    const sub = await subscription().catch(() => null);
+    if (sub) { await api('POST', '/api/alerts/off', { endpoint: sub.endpoint }); await sub.unsubscribe(); }
+    await api('POST', '/api/signout', {});
+    hooks.signedOut();
+  }, true) }, 'Sign out')));
+}
+
+/** first is true on a new server, where the visitor sets the password with the code from its log. */
+export function signInForm(done, first) {
+  const error = h('p', { class: 'error', role: 'alert', hidden: true }), button = h('button', { class: 'primary' }, first ? 'Set password and sign in' : 'Sign in');
+  return h('form', { class: 'signin', onsubmit: async e => {
+    e.preventDefault();
+    button.disabled = true; error.hidden = true;
+    try { const d = new FormData(e.target); await api('POST', first ? '/api/first' : '/api/signin', { password: d.get('password'), code: d.get('code'), person: d.get('person') }); await done(); } catch (x) { error.textContent = x.message; error.hidden = false; } finally { button.disabled = false; }
+  } }, h('img', { src: '/icon-192.png', alt: '', width: '52', height: '52' }), h('h2', null, first ? 'Set up Print Bench' : 'Sign in to Print Bench'),
+  first && h('p', { class: 'dim' }, 'Your server wrote a setup code in its log when it started. With Docker, see it with:'), first && h('code', null, 'docker compose logs'),
+  first && field('Setup code', h('input', { name: 'code', required: true, autocomplete: 'off', autocapitalize: 'characters', placeholder: 'ABCDE-12345' })),
+  first ? h('input', { type: 'text', name: 'username', value: 'Print Bench', autocomplete: 'username', hidden: true }) : field('Name', h('input', { name: 'person', maxlength: '40', autocomplete: 'username', autocapitalize: 'words' }), 'Leave this empty if you are the owner.'),
+  field(first ? 'Choose a password' : 'Password', h('input', { name: 'password', type: 'password', required: true, ...(first ? { minlength: '10', maxlength: '200', autocomplete: 'new-password' } : { autocomplete: 'current-password' }) }), first ? "At least 10 characters. Use one you don't use anywhere else." : ''), error, button);
+}

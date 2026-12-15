@@ -1,0 +1,37 @@
+# Bambu Studio and Snapmaker Orca without their windows, so the server can slice while your PC is off.
+# Built and started only with:  docker compose --profile slicer up -d --build
+# Needs a 64-bit Intel or AMD server: neither slicer is made for ARM, such as a Raspberry Pi.
+FROM node:24-bookworm-slim AS node
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts
+
+FROM ubuntu:24.04
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl locales xvfb xauth \
+    libgl1 libegl1 libglu1-mesa libgl1-mesa-dri libgtk-3-0t64 libwebkit2gtk-4.1-0 libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 \
+    libdbus-1-3 libsecret-1-0 libsoup-3.0-0 libosmesa6 libopengl0 libglfw3 \
+  && locale-gen en_US.UTF-8 && rm -rf /var/lib/apt/lists/*
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+
+# Straight from the makers, and only if the file is exactly the one this was written for.
+# For a newer version, change the address and the sha256, both shown on the release page.
+ARG BAMBU_URL=https://github.com/bambulab/BambuStudio/releases/download/v02.09.02.65/BambuStudio_ubuntu24.04-v02.09.02.65-20261208142859.AppImage
+ARG BAMBU_SHA=7a94fed5e851157dd6ec18877a7657dd6d6407284c592736d3144555ed5bc04c
+ARG ORCA_URL=https://github.com/Snapmaker/OrcaSlicer/releases/download/v2.4.2/Snapmaker_Orca_Linux_ubuntu_2404_V2.4.2.AppImage
+ARG ORCA_SHA=aa0a0fd603f8070911edd6346dafc388daf75e1d3fe08cff8f8c910e36f07b58
+WORKDIR /opt
+RUN set -e; get() { curl -fL --retry 3 -o a.AppImage "$2"; echo "$3  a.AppImage" | sha256sum -c -; chmod +x a.AppImage; ./a.AppImage --appimage-extract > /dev/null; mv squashfs-root "$1"; chmod -R a+rX "$1"; rm a.AppImage; }; \
+  get bambu "$BAMBU_URL" "$BAMBU_SHA"; get orca "$ORCA_URL" "$ORCA_SHA"
+
+WORKDIR /app
+RUN mkdir /link && chown 1000:1000 /link
+COPY package.json ./
+COPY lib ./lib
+COPY desktop ./desktop
+COPY --from=node /app/node_modules ./node_modules
+ENV LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 HOME=/tmp LIBGL_ALWAYS_SOFTWARE=1 \
+  PRINT_BENCH_BAMBU_STUDIO=/opt/bambu/AppRun PRINT_BENCH_SNAPMAKER_ORCA=/opt/orca/AppRun
+USER 1000:1000
+# A pretend screen lets Bambu Studio draw the small pictures of each plate.
+CMD ["xvfb-run", "-a", "node", "desktop/slicer.js"]

@@ -1,0 +1,95 @@
+# Start with:  docker compose up -d --build
+# Then read the setup code with:  docker compose logs
+services:
+  print-bench:
+    build: .
+    image: print-bench
+    container_name: print-bench
+    restart: unless-stopped
+    init: true
+
+    # Shares the server's own network, so printers on your home network are found by themselves.
+    # This works on a Linux server. On Docker Desktop (Windows or Mac), or if you don't want this,
+    # remove this line and use the "ports" and PRINT_BENCH_NETWORK lines below instead.
+    network_mode: host
+    # ports:
+    #   - "8484:8484"
+
+    environment:
+      TZ: ${TZ:-Etc/UTC}             # for example America/Chicago
+      PORT: "8484"
+      PRINT_BENCH_INBOX: /inbox
+      PRINT_BENCH_SLICER_LINK: /link
+      # PRINT_BENCH_SLICER_SEES: http://print-bench:8484   # when not using network_mode: host, also for the slicer below
+      # PRINT_BENCH_NETWORK: 192.168.1.0/24   # where to look for printers when not using network_mode: host
+
+    volumes:
+      - data:/data                   # printers, files, history and the daily copies
+      - ./inbox:/inbox               # sliced files saved here are added by themselves
+      - link:/link                   # hands its key to the optional slicer below, and nothing else
+
+    # The app only needs to write to its data, so everything else is locked.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      options:
+        max-size: 5m
+        max-file: "3"
+
+  # Optional: Bambu Studio and Snapmaker Orca on the server, so small models can be sliced while your PC is off.
+  # Start it with:  docker compose --profile slicer up -d --build
+  # The first time it downloads about 330 MB from the makers of those slicers. Intel or AMD servers only.
+  slicer:
+    build:
+      context: .
+      dockerfile: Dockerfile.slicer
+    image: print-bench-slicer
+    container_name: print-bench-slicer
+    platform: linux/amd64
+    profiles: [slicer]
+    restart: unless-stopped
+    init: true
+    network_mode: host
+    cpu_shares: 256                  # everything else on the server goes first
+    mem_limit: 6g
+    volumes:
+      - link:/link:ro
+    read_only: true
+    tmpfs:
+      - /tmp:exec,size=3g
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      options:
+        max-size: 5m
+        max-file: "3"
+
+  # Optional: an encrypted address for your phone, at home and away, so the app and its alerts work there.
+  # Start it with:  docker compose --profile phone up -d
+  # Then open the sign-in link from:  docker compose logs phone
+  phone:
+    image: tailscale/tailscale:latest
+    container_name: print-bench-phone
+    profiles: [phone]
+    restart: unless-stopped
+    network_mode: host               # it passes your phone on to port 8484 of this server
+    environment:
+      TS_HOSTNAME: print-bench       # the first part of the address
+      TS_AUTH_ONCE: "true"
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_SERVE_CONFIG: /config/serve.json
+    volumes:
+      - phone:/var/lib/tailscale
+      - ./phone:/config:ro
+
+volumes:
+  phone:
+  link:
+  data:

@@ -1,0 +1,13 @@
+{
+  "name": "Print Bench", "short_name": "Print Bench", "id": "/", "start_url": "/", "scope": "/", "display": "standalone", "description": "See and control your 3D printers",
+  "shortcuts": [
+    { "name": "Cameras", "url": "/#cameras", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Printers", "url": "/#printers", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Queue", "url": "/#queue", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] }
+  ],
+  "background_color": "#ffffff", "theme_color": "#ffffff",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

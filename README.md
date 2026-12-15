@@ -1,0 +1,449 @@
+# Print Bench
+
+One app for a Snapmaker U1 and Bambu Lab X1C, H2C and H3C, in your browser and on your phone. It runs on a home server with Docker or on a Windows PC, talks to the printers over your home network, and has no Print Bench account or monthly fee.
+
+The setup it is made for: **the server** runs Print Bench day and night and looks after the printers, **your desktop** does the slicing, and **your phone** shows the cameras and tells you when something happens.
+
+**Only partly tested on real printers.** Status, filament, hotends, cameras and saving a small test file were checked on a real H2C or H3C, and a phone alert was sent through a real push service. Starting prints, controls, drying and firmware updates have only been tested against simulated printers, and so has everything on the X1C and U1. Follow "First print" below and stay next to the printer.
+
+## Run it on a home server with Docker
+
+You need Docker with the Compose plugin and git on a machine on the same network as the printers. Get the code onto it with git (or copy this folder, leaving out `node_modules` and `data`):
+
+```
+git clone <your repository address> print-bench
+cd print-bench
+```
+
+Then run these in the folder:
+
+```
+docker compose up -d --build
+docker compose logs
+```
+
+The log shows a **setup code**. Open `http://<your server's address>:8484`, enter the code and choose a password. From then on every device signs in with that password.
+
+**The container itself has not been tested.** Docker wasn't available where this was written. The same files and server mode were tested without a container, on Windows. If the build or start fails, `docker compose logs` shows why.
+
+- **Finding printers:** `compose.yaml` shares the server's network with the container, so printers are found by themselves. That works on a Linux server. With Docker Desktop, or if you don't want that, switch to the `ports` and `PRINT_BENCH_NETWORK` lines in `compose.yaml`. A Snapmaker is still found that way, but type Bambu printers in by hand.
+- **Firewall:** if the page doesn't open from another device, allow TCP port 8484. For finding Bambu printers, allow UDP 1990 and 2021.
+- **Your home network only:** the address is plain http, so the password isn't encrypted on its way to the server. Never forward the port through your router.
+- **Away from home:** a VPN into your home network, such as the one in a UniFi gateway, is enough. Installing the phone app and its own alerts also need an encrypted address. See "Your phone" below.
+- **Your data** is in the Docker volume named `data`. `docker compose down` keeps it, `docker compose down -v` deletes it. To copy it out: `docker compose cp print-bench:/data ./print-bench-data`.
+- **Forgotten password:** run `docker compose exec print-bench node server.js --reset-password`, then read the new setup code in the log.
+- **Updating:** run `git pull`, then `docker compose up -d --build` again. Your data stays in its volume.
+- **Bringing your data from the Windows PC:** stop the app on the PC and copy its `data` folder to the server as `print-bench-data` next to this folder. Before the first `docker compose up`, run `docker compose run --rm --no-deps -v ../print-bench-data:/from:ro print-bench sh -c "cp -r /from/. /data/"`. The data folder holds your printers' access codes, so copy it yourself (USB stick, scp) and never put it in git.
+
+### Bring everything over from the Windows PC
+
+1. On the PC, open **Settings**, **Move to a server** and choose **Download everything**. The file holds your printers with their access codes, so treat it like a password.
+2. Close Print Bench on the PC, and turn off **Start Print Bench when I sign in to Windows** if it was on. Two copies would both control the printers.
+3. On the server's page, open **Settings** and bring that file over. Print Bench restarts with your printers, files, spools and history. The server keeps its own password.
+
+What the server had before is set aside in its data, not deleted.
+
+## Your desktop: slice there, print from the server
+
+On your desktop, open the server's page, then **Settings**, **Your desktop**, **Connect a desktop**. You get a zip file. Unzip it somewhere it can stay and double-click `Print Bench Desktop.cmd`. It needs [Node.js](https://nodejs.org) 22.13 or newer on that PC. Leave the window open, or turn on starting with Windows from the same card.
+
+While it runs:
+
+- **Open in slicer** on the server's page opens the model in the Bambu Studio, OrcaSlicer, Snapmaker Orca, PrusaSlicer or Cura on your desktop.
+- Anything you save or export into the **Print Bench** folder in your user folder is sent to the server. This is the easy way for **Bambu Studio**: use its export of the sliced plate file and save it there. A file that was sent moves to `Sent` inside that folder.
+- With **Add my downloads by itself** on, models you download from MakerWorld, Printables and other sites appear under **Files**.
+
+OrcaSlicer, PrusaSlicer and Cura can also send straight to the server. See "Send prints from your slicer".
+
+It also does the slicing when you press **Slice** on a model in Print Bench, as long as that PC is on. See "Slice from the app".
+
+The desktop calls the server, so nothing has to be opened in its firewall. The zip holds a key that can only do the things above. Remove a desktop under **Settings** and its key stops working. If the server is off, files wait and are sent later.
+
+This was tested with the server and the desktop program as two separate programs on one Windows PC, with a stand-in for the slicer.
+
+## Slice from the app
+
+For small things you don't want to walk to your PC for. Under **Files**, **Models**, press **Slice**, pick the printer, the quality, the spool, supports, infill, copies and size, and print the result. It works from the phone too.
+
+The slicing is done by Bambu Studio for the Bambu printers and Snapmaker Orca for the U1, without opening their windows and with the settings they come with. They can run in three places:
+
+- **On your main PC**, through Print Bench Desktop. Nothing to set up, but that PC has to be on. If you connected it before, download the helper again from **Settings**, **Your desktop**.
+- **On the server**, so your PC can stay off:
+  ```
+  docker compose --profile slicer up -d --build
+  ```
+  This downloads both slicers from their makers the first time (about 330 MB) and checks that they are the expected files. It needs an Intel or AMD server with a few GB of memory to spare. **This container has not been tried:** there was no Docker where it was written.
+- **On the PC that runs Print Bench**, if you don't use a server.
+
+STL, OBJ and 3MF models work. A 3MF keeps its parts and painted colors, and you pick a spool for each color. Its own print settings are replaced, and scripts or G-code in it are left out. STEP files, your own slicer profiles and anything that needs a closer look still go through the slicer on your PC.
+
+Slicing was tried with both real slicers for all four printers, with single models and with real multi-color 3MF files. **No print made this way has been printed yet.** Look at the layers and stay for the first one.
+
+## Your phone
+
+Print Bench installs on your phone like an app: cameras, controls, queue, filament and alerts, without Bambu Handy. Phones only allow that on an encrypted address, which [Tailscale](https://tailscale.com) gives you. It makes a private link between your own devices, so this also works away from home, and nothing is open to the internet.
+
+On the server, in the Print Bench folder:
+
+```
+docker compose --profile phone up -d
+docker compose logs phone
+```
+
+1. Open the sign-in link from the log and sign in to Tailscale, or make an account.
+2. On the Tailscale website, under **DNS**, turn on **MagicDNS** and **HTTPS Certificates**. Then run `docker compose restart phone`.
+3. Install Tailscale on your computer and your phone with the same account.
+4. On your computer, open the https address of the machine named **print-bench** and sign in to Print Bench. **Settings** now shows a code to scan.
+5. Scan it with your phone, sign in, and add it to your home screen. On an iPhone use Safari, **Share**, **Add to Home Screen**, and open it from there.
+6. On the phone, open **Settings** and choose **Turn on alerts**.
+
+This uses the network the same way as `network_mode: host`, so it needs a Linux server. If Tailscale is already on your server, you can run `tailscale serve --bg 8484` there instead. Leave Tailscale Funnel off, because that would make Print Bench public.
+
+### With a UniFi VPN
+
+If your UniFi gateway already has a VPN server, or you use Teleport, you don't need Tailscale to reach Print Bench. Turn the VPN on on your phone and open `http://<your server's address>:8484`, the same address as at home. Cameras, controls, queue, files and slicing all work. If the page doesn't open, check in UniFi that the VPN's network may reach the one the server is on.
+
+Two things don't work over plain http, because phones don't allow them: installing it as an app, and its own alerts. You have three choices:
+
+- **Keep it simple:** put the page on your home screen as a bookmark, and get alerts through the ntfy app (see below).
+- **Your own domain:** if you have a reverse proxy with a certificate, such as Caddy, Traefik or Nginx Proxy Manager, point a name at port 8484 and have it send `X-Forwarded-Proto`. Keep it reachable from home and the VPN only. The app and alerts then work over the UniFi VPN.
+- **Tailscale** next to it, as above.
+
+If the printers are on a separate network, such as one for smart home devices, the server has to be allowed to reach them, and printers are not found by themselves there: add them by address. Bambu printers use TCP ports 8883, 990, 322 and the ports the printer picks for file transfers. The U1 uses TCP port 7125.
+
+### Alerts
+
+For each device you choose what it tells you, from which printers:
+
+- a print failed, paused, lost contact or has a problem
+- a print finished, or drying is done
+- the first layer is done
+- progress at 25, 50 and 75%, without a sound
+- a print started, maintenance is due, or someone asks for a print
+
+Alerts about a problem, the first layer and a finished print bring a camera picture on Android and on computers. iPhones show the text only. Tap one to open that printer. While a print runs, Android and computers also show **Pause the print** on the alert. With **Quiet hours** on, only problems make a sound at night.
+
+The picture is fetched from your server through an address nobody can guess, which stops working after a day.
+
+**Without Tailscale**, use the ntfy app: under **Settings**, **Discord, Slack, ntfy and other programs**, choose **Add** and pick **ntfy**. Subscribe to the address it makes in the ntfy app on your phone. Printer and print names then go through the ntfy service, and anyone who knows the address can read them.
+
+## Run it on a Windows PC
+
+Double-click `Start Print Bench.cmd`, then open http://localhost:8484. The first start takes a minute while it downloads what it needs, including the FFmpeg video tool (about 80 MB). Keep the window open. Prints carry on if you close it.
+
+To look around without real printers, run `npm run demo` and open http://localhost:8485.
+
+## Set up the printers
+
+**Bambu Lab X1C, H2C, H3C**
+
+1. On the printer's screen, open the network settings and turn on **LAN Only** mode, then **Developer Mode**. This disconnects the printer from Bambu's cloud, so Bambu Handy stops working for it. You can turn it back off later.
+2. Turn on LAN live view for the camera, if the printer has that setting.
+3. Put in a memory card (X1C) or USB stick (H2C, H3C). Files are stored there.
+4. Choose **Add printer** in Print Bench. It looks for printers on your network and fills in the address and serial number.
+5. Pick the right model if it asks, and enter the access code from the printer's screen.
+
+**Snapmaker U1:** choose **Add printer**, then **Add** next to it.
+
+If Windows asks about the network, allow Node.js on private networks. If a printer isn't found, choose **Enter it myself** and type in what its screen shows.
+
+After you add a printer, Print Bench checks the address, sign-in, model, control, storage and camera, and says what to fix. To run it again, choose **Check** next to the printer under **Settings**. If something looks wrong, **Save a report of what this printer says** in that window saves what the printer sent, without serial numbers, addresses or file names. It never starts a print. On a Bambu printer it saves a tiny test file and removes it again.
+
+Give each printer a fixed address in your router (often called a DHCP reservation), or it may change after a restart. If it does change, **Add printer** finds it again and offers **Use new address**.
+
+## Use it from your phone, anywhere (Windows PC)
+
+With Docker, see "Your phone" above instead.
+
+Open **Settings** in Print Bench on your PC and follow the four steps:
+
+1. Set a password.
+2. Install [Tailscale](https://tailscale.com/download) on the PC and the phone, and sign in to both with the same account. It makes a private, encrypted link between your own devices.
+3. Choose **Turn on**. If Windows refuses, the app shows a command to run as administrator.
+4. Scan the code with your phone, sign in, and add the page to your home screen. On iPhone, open it from the home screen before turning on alerts.
+
+The PC has to be on and awake. Set sleep to Never in Windows, and tick **Start Print Bench when I sign in to Windows**.
+
+**How it is protected:** nothing is opened to the public internet or to your home network. Every phone needs the password, wrong guesses are locked out, and you can sign a lost phone out from Settings. Printer addresses and access codes can only be changed on the PC. Don't turn on Tailscale Funnel for it, because that would make it public.
+
+With a Bambu printer, Print Bench downloads Bambu's public list of alert texts about once a week, so it can say what an alert code means. It asks for the whole list and sends nothing about your printers.
+
+Alerts travel through Apple, Google, Mozilla or Microsoft's notification service, like every other app's. They are encrypted for your device.
+
+**Mobile data:** watching one camera on a card uses roughly 2 MB a minute, and an enlarged one around 16 MB. Both are estimates from simulated video. Everything else uses about 1 MB an hour, and the app disconnects after half a minute in the background. Alerts still arrive.
+
+## See and control every printer
+
+**Printers** shows all of them as cards or as a list. The boxes at the top count them, and a click shows only those: idle and ready, ongoing, needs you, or offline. The first box is the next print to finish.
+
+The menu on the left shrinks to pictures with the button next to the search box, or the **[** key. The moon at the top right switches between light and dark. Each device remembers its own choice.
+
+- Each printer shows its state, since when, and what it is doing right now, such as "Leveling the bed", "Changing filament" or "Paused: Filament ran out". These come from the printer's own codes. A code the app doesn't know is left out, so you may sometimes see only the general state.
+- **Busy** also means loading filament, calibrating or updating. The app won't start, home or heat a printer while it reports that.
+- In the list, tick printers to pause, resume, stop, heat, home, or change the speed or lights on just those. **All printers** does the same for all of them.
+- Homing a group asks you to tick each printer whose bed is empty. Nothing is ticked for you.
+- Speed is Quiet, Normal or Fast, which each printer gets as its own nearest setting.
+- **Tags** sort printers by room, nozzle or anything else. Set them on a printer's page under **Maintenance**, then filter the **Printers** page by tag.
+- The quick buttons for heating up (PLA, PETG and so on) are yours to change under **Settings**, **Heat presets**.
+
+### One printer
+
+Click a name, or the sliders button on its card, to open that printer's page. From there you can:
+
+- watch the camera, and pause, resume or stop a print or skip an object
+- set nozzle, bed, fans, light and speed, or preheat for PLA, PETG or ABS
+- home it, move the head and bed, pick a head (U1), and push out or pull back filament
+- load and unload filament, and tell the printer what is in each slot
+- dry filament in an AMS that can heat, and stop it again
+- change the printer's own settings, such as failed print detection, first layer check and filament backup. Only the ones your printer reports are shown.
+- calibrate it (X1C) and clear an error
+- see its door, Wi-Fi, firmware, the last hour of temperatures, and an activity log of its state changes
+
+The row at the top jumps to another printer. Panels can be folded away, and each device remembers that.
+
+Moving, loading and calibrating only work while nothing is printing. Drying only offers temperatures that every filament loaded there can take, and says why when the AMS can't dry right now. Pull the filament ends out of the inlets first. **Drying has not been tried on a real printer yet**, so check the printer's screen the first time. Homing and calibrating ask you to confirm that the bed is empty. Look at the camera first: the app can't see what is on the bed.
+
+## Send prints from your slicer
+
+Under **Settings**, choose **Add a slicer**. You get an address and a key to paste into the slicer, with steps for each one. The key is shown once. Slicer keys can send files and nothing else.
+
+| Slicer | How |
+| --- | --- |
+| OrcaSlicer | Host type Octo/Klipper. For Bambu printers, also turn on "Use 3rd-party print host" and "Use 3MF instead of G-code". |
+| PrusaSlicer, SuperSlicer | Host type OctoPrint. Turn off "Binary G-code". |
+| Cura | With the "OctoPrint Connection" add-on |
+| Bambu Studio | It can't send to other programs. With a connected desktop, export the sliced file into its **Print Bench** folder. Otherwise use the watched folder, or drop it on **Files**. |
+| Anything else | OctoPrint or Moonraker sending if it has it, otherwise the watched folder |
+
+**Print** in the slicer means "add to the queue" here. It never starts a printer. You choose per key whether prints join the queue for any printer or the queue of one printer.
+
+**The file still has to be sliced for your printer.** Bambu printers need `.gcode.3mf` and the U1 needs `.gcode`. Print Bench refuses files that name another printer, and asks when a file doesn't say.
+
+**Not yet tried with the real slicers.** The connection was written from the source code of OrcaSlicer, PrusaSlicer and the Cura add-on, and tested with imitated uploads.
+
+### The watched folder
+
+Sliced files and models saved there are moved to **Files**. A folder inside it becomes a folder in the app. Settings shows where it is. With Docker, it is the `inbox` folder next to `compose.yaml`. Share that folder on your network to save into it from your PC. If Settings says the folder can't be used, run `sudo chown 1000 inbox` on the server.
+
+### Models
+
+**Files**, **Find models** shows MakerWorld inside the app: search, look at the pictures and print profiles, then open the model there to download it, because MakerWorld only gives files to people who are signed in. This uses the same pages your browser does, not an official connection, so it can stop working when MakerWorld changes. **Other sites** searches Snapmaker Space, Printables, Thangs and Thingiverse in your browser. With **Add my downloads by itself** on, models you download on the PC that runs Print Bench are copied in on their own, also out of zip files. Your Downloads folder is not changed, and files from before you turned it on are left out. With Docker, this works for the downloads of a connected desktop.
+
+Add `.stl`, `.3mf`, `.step` or `.obj` files under **Files**, **Models**. On the Windows PC that runs Print Bench, or with a connected desktop, **Open in slicer** starts Bambu Studio, OrcaSlicer, Snapmaker Orca, PrusaSlicer or Cura with a copy of the model, whichever are installed. It remembers your choice, and the arrow next to it picks another. Without either, it hands the model to OrcaSlicer, Cura or (3MF only) Bambu Studio there, through a link that works for ten minutes.
+
+### Dashboards
+
+**Add a dashboard** makes a key that can only read. Send it as the `X-Api-Key` header to `/api/status` to get each printer's state, progress, time left and temperatures as JSON, for example for Home Assistant.
+
+## People
+
+Under **Settings**, **People**, give others their own name and password. Someone who may **use the printers** can do everything except change Settings. Someone who may **add files and ask for prints** can't control or start anything. Someone who may **only look** can't change anything. The owner signs in with the name left empty. History shows who started a print, and Statistics adds it up by person.
+
+**Requests:** when someone asks for a print, it shows up at the top of **Queue** and on the **Overview**. Approve it and it joins the queue, or decline it with a reason they can read. You can also get an alert or a Discord or Slack message for each request. If you turned alerts on before this version, tick **Someone asks for a print** under **Settings**. Files sent with a slicer's key go straight to your queue without approval, so only give keys to people you trust with that.
+
+## Friends
+
+Friends can ask for prints without an account. Under **Settings**, **Friends**, choose **Add a friend**: Print Bench makes a private link (with a QR code) for them. It is shown once; if it gets lost, **New link** makes another and the old one stops working.
+
+With their link a friend can:
+- choose from your **print menu**: put a file on it under **Files**, **More**, **Put on the friends' print menu**,
+- or send a link to a model on MakerWorld, Printables, Thangs or anywhere else, or just describe what they need,
+- say how many, a color, a date they need it by and a note,
+- follow each print: waiting for your answer, in the queue (and how many are ahead), printing with how far along it is, and done, with the picture Print Bench took at the end,
+- take back a request you haven't answered.
+
+Their requests show up under **Queue**, **Requests**, marked *Friend*, and as an alert or text. Approve a menu request and it joins the queue; for a link, slice it, add the file, then choose **Choose the file**. Nothing reaches a printer without you. A friend can have at most 10 unanswered requests; **Pause** stops new ones. The Friends card shows how much each friend has had printed and what it cost.
+
+Friends need to reach your Print Bench address: on your Wi-Fi, through your VPN, or with Tailscale. Make the link from that address (not `localhost`), so it points somewhere they can open. A friend's page shows only their own prints and the menu, and a wrong link is slowed down after a few tries.
+
+## Queue
+
+Add a file to one printer's queue, or choose **Any printer that fits**. The shared queue suggests the best printer: one that is ready, can run the file and has the right material loaded. You can reorder it, set copies and add a note. A copy you give to a printer can go back with **Let any printer take it**.
+
+Prints can have a deadline, and **Sort by deadline** puts the most urgent first. **Timeline** shows when each print could run on which printer and marks the ones that would be late. It assumes someone starts each print within 10 minutes of the one before, so treat it as a guide.
+
+If your printers have tags, a print can be kept for the printers with one of them.
+
+### One file on several printers
+
+With two or more printers of the same model, open the **...** menu on a file and choose **Print on several printers**. It shows each camera and the filament it would use. Tick the printers whose bed is empty, and each prints one copy. A printer that isn't ready or doesn't have the right material is left out, and the page says why.
+
+### Start at a set time
+
+When you start a print, you can choose **At a set time**, up to two days ahead. You confirm the bed and filament then. When the time comes, Print Bench starts it only if:
+
+- it is running, and no more than 10 minutes late
+- nothing was printed on that printer, and no filament changed, since you confirmed
+
+Otherwise the print stays in the queue with the reason, and you get an alert. The heaters switch on with nobody there, so only use this where you would also leave a print running alone.
+
+## Overview and wall screen
+
+**Overview** lists what would keep your printers busy: prints that can start, filament to load so that waiting prints can run, projects with missing prints, late prints, low spools and maintenance. **Open the wall screen** shows every printer in large type, for a tablet or TV in the workshop.
+
+Press **Ctrl+K** or **/** to search printers, files, spools, projects and past prints.
+
+## Projects
+
+A project is a set of files and how many good prints you need of each, with a deadline and a customer if you like. **Queue the missing** puts what is still needed in the shared queue. A failed print counts as missing again. The project page adds up what it costs and suggests a price.
+
+## Look inside a file
+
+The layers button on a file shows every layer as the printer will draw it, colored by filament or by line type. While a print from Print Bench is running, the same button on its printer follows along. Large files take a moment the first time.
+
+## Timelapses
+
+Print Bench takes a picture from the camera every 30 seconds or more while printing, and makes a short video when the print ends. Find it under **History**, where you can play, save or delete it. The last 100 are kept, in `data/films`. You can turn this off under **Settings**. It needs the printer's camera to work in Print Bench.
+
+**The printer's own timelapses:** on a Bambu printer's page, **Status**, **Timelapses on the printer** lists the ones it made and saves them to your device. Only those on its memory card or USB stick can be fetched, so set the printer to save them there, on its own screen.
+
+## Shop: parts and filament
+
+**Shop** keeps you supplied from the shops you use: Polymaker, Bambu Lab and Amazon for filament, and Bambu Lab and Snapmaker for parts.
+
+- **Worth ordering** lists spare parts that reached their lowest number, filaments that are nearly gone (200 g by default, all spools of one color together) and materials the queue needs more of than you have.
+- **Filament** is the full line of Polymaker (with Panchroma and Fiberon) and of Bambu Lab, with every color, size, refill and price. Search it by words such as *matte black*, or filter by shop, material and what is in stock. Print Bench reads both shops about once a day and keeps the list in its own database, so searching is instant. Price changes are kept too. Tick **Tell me when it gets cheaper** for an alert (it comes with the maintenance alerts).
+- **Amazon** doesn't let other programs read its products. Search there with the button, copy the product's link and choose **Save a product from Amazon**. You type the price. After that it is in your list like the others, ready to buy again.
+- **Deals on what you want** compares the same filament at Bambu Lab, Polymaker and Amazon by what a kilogram costs. It lists what you **look out for** (type something like *PLA Matte Charcoal Black*, with the most you'd pay per kilogram if you like), what is on your shopping list, prices you follow and spools running low. Each one shows its cheapest offer with labels such as *20% off*, *Lowest in 90 days* and *Under your price*, the other shops below it, and **Add** to put it on the list. Under it, **On sale now** shows the biggest discounts in the materials you print with. You get an alert once when something you look out for reaches your price, and again only if it gets cheaper still.
+- **AI for Amazon prices** (optional). Amazon has no price list Print Bench may read, so with an Anthropic API key Claude can look the prices up for everything under Deals, using web search on Amazon only. Set it up with **Set up AI** on the PC (or put `ANTHROPIC_API_KEY` in the Docker environment). The key stays on the server and is never shown again. Press **Look on Amazon now**, or tick **Look on Amazon every morning** (on by default once you give a key). One look costs roughly 10 to 40 US cents on your Anthropic account, and the page shows what each look cost. Prices found this way are marked *AI* with when they were read, so check them on Amazon before you buy. Amazon prices, typed or found, can now be followed for alerts too. The AI part uses Anthropic's `@anthropic-ai/sdk` package, which `npm install` and the Docker image include.
+- **Shopping list** groups everything by shop. For Polymaker, **Open cart** opens the shop with the right colors and numbers already in the cart. For Bambu Lab and Amazon, each thing has a link to its own page. You check out there. Print Bench never sees your card, address or account.
+- **I ordered this** moves things to **On its way**, where you can keep the tracking link. Press **It's here** when they come: spools join your filament list with their brand, color and price, and parts are added to your spare parts.
+- **Parts** has the common wear parts for each of your Bambu printers, and a search in Snapmaker's shop for the U1.
+
+A due maintenance task has a **Parts** link when there are parts that go with it. Every spool can be bought again from its menu: if the list has that exact brand, line and color, its price and link come along.
+
+**Filament costs.** A spool you add from a Bambu Lab or Polymaker name (also with **Track all**) takes the shop's price when you leave the price empty and it is in your currency. Each print then records what its filament cost from the spools it used, or from the price per kilogram in Settings. The Filament page shows what the last 30 days cost and the price per kilogram of each filament.
+
+Good to know: Print Bench can't see whether you really ordered, so you tell it. When a shop doesn't answer, the old list stays and the page says so. Product pictures are loaded from the shops' picture services. Polymaker shows US prices everywhere; Bambu Lab follows the region you choose. Some color dots are a best guess from the color's name, so go by the picture. The shops can change or limit this at any time.
+
+**At a glance:** the top of the Shop shows what is on the list, what is on its way, and what you ordered this month and this year (filament and parts apart). When the queue needs more of a filament than you have, *Add best price* puts the cheapest kilogram in stock at your shops on the list.
+
+**Order everything:** the Shopping list's *Order everything* button sends the whole list out in one go: Polymaker and Snapmaker items go straight into that shop's own cart, Amazon items into your Amazon cart (Amazon asks you to confirm), and Bambu Lab items open one by one with the right color and size picked, because Bambu's shop takes no cart from other sites. You check out and pay on each shop's site; nothing is bought in Print Bench. *I ordered all of it* then moves everything to On its way.
+
+**Nylon and carbon fiber:** grades are kept apart. *PA6-CF*, *PA12-CF*, *PA612-CF*, *PAHT-CF*, *PPA-CF* and *PA6-GF* each find only that grade (Bambu Lab's and Polymaker's Fiberon line alike), while *carbon fiber nylon* finds every nylon with carbon fiber and plain *nylon* the unfilled ones. Amazon names like "Nylon 12 Carbon Fiber" or "CF-PA12" are read the same way.
+
+**Every morning** (from 9 o'clock, server time) Print Bench reads the Bambu Lab and Polymaker shops again, has the AI look on Amazon when that is on, and sends one **Daily filament prices** alert with the best price for each filament you want and what got cheaper. Turn it on for your phone, texts or other services under **Settings**.
+
+## Files on the printer
+
+**Files on the printer**, on a printer's page, lists what is on a Bambu printer's USB stick or memory card, or in the U1's own storage. **Print** copies the file to Print Bench first and then opens the usual start screen, so its filaments and nozzles get the same checks as any other print. You can also delete files there.
+
+## Snapmaker U1: fine tuning and tools
+
+The U1 runs Klipper, so its page has a few things the Bambu printers don't offer:
+
+- **Nozzle height** in steps of 0.01 and 0.05 mm, and **Flow**, also while it prints. The height can't go more than 1 mm from where the printer found the bed, and the printer forgets it when it restarts.
+- **Bed map** shows how even the bed was when it was last measured.
+- **Macros** and **Console** (owner only) run what is on the printer or a line you type. Only with nothing printing and the bed empty, and heat switches off by itself afterwards.
+- **System** shows the software version, how warm its computer is and the space left.
+- **Emergency stop** cuts all heat and motors at once. The printer software has to be restarted afterwards.
+
+All of this was tested against a simulated U1 only.
+
+## Firmware
+
+On a Bambu printer's page, **Status**, **Firmware** shows the installed version, the newest one and Bambu's release notes. Two ways to update:
+
+- **Update now** appears when the printer itself offers one. It only works with nothing printing, and the printer restarts.
+- **Update with a file** puts a file you downloaded from Bambu on its memory card or USB stick. You then start the update on its screen.
+
+Never switch a printer off during an update. Neither way has been tried on a real printer from here.
+
+## Your own commands
+
+The owner can save G-code under **Your own commands** on a printer's page, for example to park the head. It becomes a button on every printer of that model. Each press asks you to confirm that the bed is empty, and it only works with nothing printing. The G-code is sent exactly as written, and a wrong line can damage the printer.
+
+## Maintenance
+
+Give each printer tasks that come due after a number of print hours, days, or whichever comes first. **Common tasks** are rough starting points, so check your printer's own guide. Print hours only count prints this app saw. You can take a printer out of service, which blocks starting prints on it from here.
+
+**Spare parts** counts your nozzles, belts, filters and the like, with a place, a shop link and the number at which to order more. You get one maintenance alert when a part reaches that number. When you mark a task as done, you can say which part you used, and it is taken off the count.
+
+## Text messages, and Discord, Slack, ntfy or another program
+
+**Texts:** under **Settings**, choose **Text my phone**. Texts go through Twilio, from a number you rent there (about a dollar a month, plus about a cent a text in the US; US numbers need Twilio's texting registration first). Copy the Account SID and Auth Token from the Twilio console, give your Twilio number and your mobile with the country code, and pick what to be told: a print finished or failed, a printer reported an error, a print started, layer and progress points, maintenance, requests, AI advice after a failed print, and the daily filament prices. It works for every printer, Bambu Lab and Snapmaker alike. The token stays on the server. Use **Test** to send one text.
+
+**Other programs:** under **Settings**, add a webhook address to get a message when a print finishes, something goes wrong or maintenance is due. Printer and print names are sent to that service. This has only been tested against a stand-in, so use **Test** after adding one.
+
+## Statistics
+
+**Statistics** shows prints, success rate, print time and filament over 30 days, 90 days, 12 months or all time, by printer and by material. You can download everything as a CSV file. Under **Settings**, fill in what filament, electricity and wear cost to see what prints cost. A spool can have its own price. Each print keeps the cost it had when it ended. Older prints use today's prices.
+
+Open a print under **History** to correct its result or say why it failed. Statistics adds the reasons up.
+
+**Filament trends** show, for each material, how much went into prints and whether that is going up or down compared with the time before, how many of those prints finished, how much went into prints that failed or were cancelled, what it cost, and how many days what you have on hand lasts at the pace of the last 30 days.
+
+**AI advice:** with the Anthropic API key from the Shop page, open a print under **History** and press **Ask the AI why it failed** (or how to improve a print that finished), with an optional question. Claude gets the printer, the result and where it stopped, what the printer reported, the filament and spool (and when it was dried), the key slicer settings of the file, how this printer did lately and the last camera picture, and answers with likely causes, steps to try and slicer settings to change. With **After a failed print, ask the AI** on (in the AI settings), this happens by itself and the advice is sent as an alert or text, at most 10 times a day. One answer costs roughly 2 to 8 US cents. Check the advice against what you see; it can be wrong.
+
+It counts prints Print Bench saw end. Prints started from a slicer count too, but their filament use is often unknown, and the page says how many of those there are. A stopped print counts for the share it finished, so the weight is an estimate.
+
+## Track your filament
+
+Under **Filament**, choose **Add spool**, then pick the brand, material and color. The list has about 6,600 filaments from 87 brands, including Bambu Lab, Snapmaker, Polymaker, eSun, Sunlu, Prusament and Overture. It fills in the name, color, weight and suggested temperatures. If yours isn't there, choose **It's not listed** and type it in.
+
+The **Filament** page shows what you have on hand, what was used in the last 30 days, what it is worth and what is running low. Below that are your brands, your materials and then one card per color, with how long it lasts at the rate you print. Switch to **Every spool** to see each one with where it is. **Track all** adds everything your printers say is loaded in one go.
+
+- **Loaded but not tracked** shows what your printers say is in them. **Track it** fills in as much as the printer knows.
+- To find out what is left on a used spool, weigh it and enter the number. The empty spool's weight is filled in when the list has it.
+- **Shelf or box** says where a spool is when no printer has it, and **Dried today** notes the date it was dried. Search finds spools by shelf and note too.
+- **Labels** makes a code for each spool. Scanning it opens that spool. Make them at the address your phone uses, or the codes won't open there.
+- Temperatures are the list's suggestions and are only shown for reference. Your slicer's settings decide how a print runs.
+
+The list comes from [SpoolmanDB](https://github.com/Donkie/SpoolmanDB), which volunteers maintain, so check anything that looks off against the label. It is stored with the app and works offline. To get newer entries, run `npm run filaments` and restart Print Bench.
+
+## First print
+
+1. Check that the temperatures and filament shown match the printer, and that the camera shows the right one.
+2. Start a short single-color print from your slicer, then try Pause, Resume and Stop in Print Bench.
+3. Export a small sliced file, add it under Files, queue it and start it. Watch the first layer.
+
+## What each printer can do
+
+| | U1 | X1C | H2C | H3C |
+|---|---|---|---|---|
+| Live camera | Yes | Yes | Yes | Yes |
+| Status, alerts, pause, resume, stop | Yes | Yes | Yes | Yes |
+| What it is doing right now, in detail | Yes | Yes | Yes | Yes |
+| Nozzle and bed heat, light, speed | Yes | Yes | Yes | Yes |
+| Fans | Yes | Yes | Yes | Yes |
+| Move the head and bed | Yes | Yes | Yes | Yes |
+| Load and unload filament | Yes | Yes, with an AMS | On the printer's screen | On the printer's screen |
+| Say what is in a slot | Yes | Yes | Yes | Yes |
+| The printer's own settings | The ones it reports | The ones it reports | The ones it reports | The ones it reports |
+| Dry filament in the AMS | No | No | AMS 2 Pro and AMS HT | The two slots that can dry |
+| Calibrate | On the printer's screen | Yes | On the printer's screen | On the printer's screen |
+| Skip a failed object | Yes | Prints from Print Bench | Prints from Print Bench | Prints from Print Bench |
+| Queue and send files | Yes | Yes | Yes | Yes |
+| Start a print remotely | Yes | Yes | With a USB stick in it | With a USB stick in it |
+| Fetch the printer's own timelapses | No | From its memory card | From its USB stick | From its USB stick |
+| Print files already on it | Yes | Yes | With a USB stick in it | With a USB stick in it |
+| Slice small models from the app | Yes | Yes | Yes | Yes |
+| Fine height, flow, bed map, macros, console | Yes | No | No | No |
+| Firmware updates | On the printer's screen | Yes | Yes | Yes |
+
+The H2C and H3C need a USB stick in them to be started from here, because that is where the file goes. Before it starts, Print Bench asks the printer which nozzles it has and refuses if they don't match the file. If it isn't sure, it only sends the file and tells you to start it on the printer's screen. Turn on LAN mode with Developer Mode on the printer, or it refuses commands.
+
+**What Bambu Handy has that this doesn't:** downloading from MakerWorld without opening its page, your MakerWorld account (likes, points, collections), and setting up a new printer.
+
+**What SimplyPrint has that this doesn't:** starting one print after another by itself, a 3D view to place and turn models before slicing, your own slicer profiles in the browser, its own AI failure detection (the Bambu printers' own detection can be switched on from here, where the printer reports it), staggered starts, limits per person, access to only some printers, reserving a printer, fields you make up yourself, a floor plan, NFC tags, two-step sign-in, email and SMS messages, and support for many more printer brands.
+
+## Your own menu, photos and the activity log
+
+- **Settings**, **Look**, **Change the menu** picks the order of the pages, hides the ones you don't use and sets the page the app opens with. It is kept per device.
+- **Photo** on a printer's page puts your own picture in place of the drawing.
+- **Settings**, **Activity log** (owner only) shows who did what: prints, controls, files, people and settings. It keeps the last 5,000 entries and can be saved as a spreadsheet file. It never holds codes or passwords.
+
+## Good to know
+
+- The queue never starts the next print by itself. You confirm that the bed is empty each time. The one exception is a print you set to start at a certain time, after confirming the bed.
+- A camera picture that stops updating is dimmed and marked "Not live".
+- Heat turned on from here with nothing printing switches off after 30 minutes (you can change this under Settings), as long as Print Bench is running.
+- Files sliced for a different printer model are refused. So is starting a print when the printer says it is a different model from the one you chose.
+- If a tracked spool has too little left for a print, you are warned before it starts. This doesn't cover prints you start on the printer's own screen.
+- Filament weights only go down for prints started through Print Bench, for spools assigned to a slot.
+- On Windows, your printers, files and history are in the `data` folder. It includes the printers' access codes, so don't share it.
+- A copy of that data is made every day and kept for a week in `data/backups`. If the data is ever damaged, Print Bench goes back to the newest good copy and tells you. The copies don't include your sliced files, models, timelapses or printer photos, and they are on the same disk, so copy the `data` folder elsewhere if you want protection from a failed drive.
+
+## Tests
+
+`npm test` runs the app against simulated printers, including an encrypted video stream. `npm run bench` measures data use, processor use and download size.
