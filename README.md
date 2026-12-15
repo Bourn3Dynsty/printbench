@@ -24,7 +24,7 @@ docker compose logs
 
 The log shows a **setup code**. Open `http://<your server's address>:8484`, enter the code and choose a password. From then on every device signs in with that password.
 
-**The container itself has not been tested.** Docker wasn't available where this was written. The same files and server mode were tested without a container, on Windows. If the build or start fails, `docker compose logs` shows why.
+If the build or start fails, or a camera doesn't show, `docker compose logs` shows why.
 
 - **Finding printers:** `compose.yaml` shares the server's network with the container, so printers are found by themselves. That works on a Linux server. With Docker Desktop, or if you don't want that, switch to the `ports` and `PRINT_BENCH_NETWORK` lines in `compose.yaml`. A Snapmaker is still found that way, but type Bambu printers in by hand.
 - **Firewall:** if the page doesn't open from another device, allow TCP port 8484. For finding Bambu printers, allow UDP 1990 and 2021.
