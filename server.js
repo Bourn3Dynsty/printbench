@@ -469,6 +469,7 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
       if (is('POST', 'hunts')) { manager.editHunt(id, b); return ok(); }
       if (at('POST', '/api/ai/key')) { onlyHere(); manager.scout.setKey(b.key); return ok(); }
       if (at('POST', '/api/ai/tips')) { onlyHere(); manager.scout.setTips(b.on); return ok(); }
+      if (is('POST', 'printers', 'errorhelp')) return json(res, 200, await manager.helpWithError(id, b.error, { again: !!b.again, question: b.question }));
       if (is('POST', 'jobs', 'advice')) return json(res, 200, await manager.advise(id, { question: b.question }));
       if (at('POST', '/api/ai/daily')) { onlyHere(); manager.scout.setDaily(b.on); return ok(); }
       if (at('POST', '/api/ai/look')) { manager.scout.look(manager.dealTargets()).catch(e => console.error(`Amazon prices: ${e.message}`)); return ok(); }

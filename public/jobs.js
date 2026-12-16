@@ -4,6 +4,7 @@ import { app, time, clock, grams, ACTIVE, isFree, photoOf, thumb, plateOf, icon,
 import { asks, runs } from './asks.js';
 import { printerArt } from './art.js';
 import { layerDialog } from './viewer.js';
+import { errorHelpButton } from './errorhelp.js';
 import { liveView } from './live.js';
 import { findDialog, checkDialog } from './connect.js';
 
@@ -158,7 +159,7 @@ export function problems(p) {
     s.controlLocked && h('p', { class: 'note' }, 'Developer Mode is off on this printer, so it will refuse pause, stop and start from here.'),
     (s.errors || []).map(e => {
       const code = /[0-9A-F]{4}(?:_[0-9A-F]{4}){3}/.exec(e)?.[0];
-      return h('p', { class: 'note' }, e, code && p.model === 'x1c' && [' ', h('a', { href: `https://wiki.bambulab.com/en/x1/troubleshooting/hmscode/${code}`, target: '_blank', rel: 'noopener noreferrer' }, 'What this means')]);
+      return h('div', { class: 'note stack' }, h('p', null, e, code && p.model === 'x1c' && [' ', h('a', { href: `https://wiki.bambulab.com/en/x1/troubleshooting/hmscode/${code}`, target: '_blank', rel: 'noopener noreferrer' }, 'Bambu\'s wiki')]), errorHelpButton(p, e));
     }),
     (s.canClear || s.canRestart) && h('div', { class: 'row' }, s.canClear && h('button', { onclick: control(p, 'clear') }, 'Clear this error'),
       s.canRestart && h('button', { onclick: () => ask(`Restart the software on ${p.name}?`, 'Do this once the cause is fixed. The printer is unavailable for about a minute.', 'Restart', () => send(p, 'restart')) }, 'Restart printer software')),

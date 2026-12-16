@@ -89,3 +89,39 @@ test('AI advice about a failed print, sent as an alert, and the daily price summ
   const tomorrow = new Date(morning.getTime() + 864e5);
   assert.match((await m.dailyDeals(tomorrow))[0], /16\.00 USD at Amazon, down from 18\.00\/kg/);
 });
+
+test('AI help with a printer error: the facts around it, kept for a month, and sent once by itself', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-fix-')), seen = [], answers = [];
+  class APIError extends Error {}
+  class Anthropic { constructor(o) { this.o = o; this.beta = { messages: { create: async r => { seen.push(structuredClone(r)); return answers.shift(); } } }; } static APIError = APIError; static AuthenticationError = class extends APIError {}; static PermissionDeniedError = class extends APIError {}; static RateLimitError = class extends APIError {}; static BadRequestError = class extends APIError {}; }
+  const m = new Manager({ dataDir: dir, ai: { sdk: async () => ({ default: Anthropic }), env: {} } });
+  t.after(() => { m.drivers.delete(7); m.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const alerts = []; m.on('alert', (...a) => alerts.push(a));
+  const error = 'AMS B slot 4 feed resistance is too high. Please reduce spool rotation resistance and avoid over-bent or over-long filament tubes. (0701_2300_0002_0025)';
+  m.db.run("INSERT INTO printers (id, name, model, host) VALUES (7, 'X1 Carbon', 'x1c', '0.0.0.0')");
+  m.drivers.set(7, { status: { state: 'paused', jobName: 'Bracket', progress: 41, layer: 80, layers: 200, errors: [error], humidity: [2, 4],
+    slots: [{ id: 7, label: 'B4', type: 'PETG', name: 'PETG HF', remain: 12, tagged: false, loaded: true }, { id: 6, label: 'B3', type: 'PLA', name: 'PLA Basic' }] }, close() {} });
+  m.saveSpool({ name: 'Polymaker PETG Black', brand: 'Polymaker', material: 'PETG', color: '#000000', total: 1000, remaining: 120 });
+  m.db.run('UPDATE spools SET printer_id = 7, slot = 7');
+  m.db.run("INSERT INTO care_log (printer_id, name, at) VALUES (7, 'Replace the PTFE tubes', ?)", Date.now() - 200 * 864e5);
+  assert.deepEqual(m.noteErrors(7, [error]), [error]); assert.deepEqual(m.noteErrors(7, [error]), [], 'still the same error');
+  const facts = m.errorFacts(7, error);
+  for (const want of [/In slot B4: PETG HF \(PETG\), about 12% left, no tag/, /Polymaker PETG, 120 of 1000 g left/, /humidity 4/, /B3 PLA Basic/, /Replace the PTFE tubes 200 days ago/, /1 time, last/, /printing Bracket at 41%/]) assert.match(facts, want);
+
+  await m.helpAfterError(7, error); assert.equal(seen.length, 0, 'no key, nothing asked');
+  m.scout.setKey(`sk-ant-api03-${'x'.repeat(40)}`); m.scout.setTips(true);
+  const help = { summary: 'The cardboard refill spool drags in the AMS.', meaning: 'The AMS motor needed more force than allowed to pull filament.', now: 'Free the spool, then resume.', resume: 'after_fix',
+    causes: [{ cause: 'Cardboard spool rubbing', likelihood: 'high', why: 'No tag and nearly empty.' }], steps: [{ step: 'Spin the spool by hand', detail: 'It should turn freely.' }], prevent: ['Use a plastic spool ring'],
+    sources: [{ title: 'Wiki', url: 'https://wiki.bambulab.com/en/x1/troubleshooting/hmscode/0701_2300_0002_0025' }, { title: 'Bad', url: 'https://evil.example/x' }] };
+  answers.push({ stop_reason: 'pause_turn', content: [{ type: 'server_tool_use', id: 's1', name: 'web_search', input: { query: 'x' } }], usage: { input_tokens: 3000, output_tokens: 100, server_tool_use: { web_search_requests: 1 } }, container: { id: 'c9' } });
+  answers.push({ stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 't1', name: 'report_help', input: help }], usage: { input_tokens: 5000, output_tokens: 900 } });
+  await m.helpAfterError(7, error);
+  assert.equal(seen.length, 2); const [r] = seen;
+  assert.equal(r.model, 'claude-opus-5-5'); assert.equal(r.fallbacks, 'default'); assert.deepEqual(r.tools[0].allowed_domains, ['wiki.bambulab.com', 'forum.bambulab.com', 'bambulab.com', 'reddit.com']);
+  assert.match(r.messages[0].content, /In slot B4/); assert.equal(seen[1].container, 'c9');
+  assert.match(alerts.at(-1)[1], /What to do: AMS B slot 4 feed resistance/); assert.match(alerts.at(-1)[2], /Free the spool.*First try: Spin the spool by hand/);
+  const kept = await m.helpWithError(7, error);
+  assert.equal(kept.kept, true); assert.equal(seen.length, 2, 'kept, so not asked again');
+  assert.deepEqual(kept.sources.map(s => s.title), ['Wiki'], 'only pages from the allowed sites');
+  await assert.rejects(m.helpWithError(7, error, { again: true }), /just looked/);
+});
