@@ -23,6 +23,9 @@ The setup it is made for: **the server** runs Print Bench day and night and look
 - **WLED status light:** on a printer's page, Maintenance, **Status light**. Blue fills up with the progress while it prints, yellow when paused, green when done, red when it needs you.
 - **Energy:** with a smart plug, each print's electricity is measured and used for its cost, and Statistics shows the kWh.
 - **Alerts** about a print say who sent it; queue cards show the filament types.
+- **Ordering:** Shop, Order everything. Polymaker (and Snapmaker) items go into one filled cart on their own site, Amazon items into one Amazon cart (sign in to Amazon in that browser first), and Bambu Lab items open one page at a time, since Bambu's store takes no filled cart link. A pasted Amazon share link (amzn.to, a.co) or a Polymaker page with a colour chosen joins the right cart by itself. Nothing is bought until you check out on the shop's site.
+- **More alerts:** Pushover (with a sound) and Gotify, next to texts, Discord, Slack and ntfy.
+- **Statistics:** success by material and by the time of day a print started.
 - **Prometheus:** `/metrics` gives temperatures, progress, plug power and print totals. Signed-in browsers can open it; for a scraper, put `PRINT_BENCH_METRICS_TOKEN=<a long random word>` in `.env` next to `compose.yaml` and have it send `Authorization: Bearer <that word>`.
 
 ## Run it on a home server with Docker

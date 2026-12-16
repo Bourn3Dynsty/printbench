@@ -30,7 +30,8 @@ export function tally(all, { days, now = Date.now(), printer = 0 }) {
     at = next;
   }
 
-  const weight = new Map(), names = new Map(), printers = new Map(), reasons = new Map(), people = new Map();
+  const weight = new Map(), names = new Map(), printers = new Map(), reasons = new Map(), people = new Map(), byType = new Map(), byTime = new Map();
+  const PARTS = ['Night (0–6)', 'Morning (6–12)', 'Afternoon (12–18)', 'Evening (18–24)'];
   for (const r of inside) {
     if (r.s === 'failed') reasons.set(r.r || 'Not stated', (reasons.get(r.r || 'Not stated') || 0) + 1);
     for (const [type, g] of r.m) weight.set(type || 'Not stated', (weight.get(type || 'Not stated') || 0) + g);
@@ -38,12 +39,18 @@ export function tally(all, { days, now = Date.now(), printer = 0 }) {
     x.prints++; x.seconds += r.d; x.grams += r.g || 0; names.set(r.n, x);
     printers.set(r.p, [...(printers.get(r.p) || []), r]);
     if (r.w) people.set(r.w, [...(people.get(r.w) || []), r]);
+    // Which filament and which time of day fail most: every material in a print counts that print.
+    for (const type of new Set(r.m.map(([type]) => type).filter(Boolean))) byType.set(type, [...(byType.get(type) || []), r]);
+    const part = PARTS[Math.floor(new Date(r.t - r.d * 1000).getHours() / 6)];
+    byTime.set(part, [...(byTime.get(part) || []), r]);
   }
   const start = days ? addDays(first, -days) : null;
   return {
     ...sums(inside), unit, from: first, span, buckets,
     before: days ? sums(rows.filter(r => r.t >= start && r.t < first)) : null,
     reasons: [...reasons].sort((a, b) => b[1] - a[1]),
+    typeRates: [...byType].map(([name, list]) => ({ name, ...sums(list) })).sort((a, b) => b.prints - a.prints),
+    timeRates: PARTS.filter(p => byTime.has(p)).map(name => ({ name, ...sums(byTime.get(name)) })),
     materials: [...weight].filter(([, g]) => g > 0).sort((a, b) => b[1] - a[1]),
     printers: [...printers].map(([id, list]) => ({ id, ...sums(list) })).sort((a, b) => b.seconds - a.seconds),
     people: [...people].map(([name, list]) => ({ name, ...sums(list) })).sort((a, b) => b.prints - a.prints),

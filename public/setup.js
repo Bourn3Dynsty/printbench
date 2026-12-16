@@ -124,17 +124,25 @@ function phoneCard({ phone, hasPassword, qr }) {
 }
 
 const topic = () => `https://ntfy.sh/print-bench-${[...crypto.getRandomValues(new Uint8Array(12))].map(b => (b % 36).toString(36)).join('')}`;
-const KIND = { done: 'Finished prints', problem: 'Problems', start: 'Started prints', layer: 'First layer done', progress: 'Progress at 25, 50 and 75%', care: 'Maintenance due', ask: 'Print requests', tips: 'AI advice after a failed print', deals: 'Daily filament prices' }, STYLE = [['discord', 'Discord'], ['slack', 'Slack'], ['ntfy', 'ntfy (phone app)'], ['json', 'Something else (JSON)']];
+const SOUNDS = ['pushover', 'bike', 'bugle', 'cashregister', 'classical', 'cosmic', 'falling', 'gamelan', 'incoming', 'intermission', 'magic', 'mechanical', 'pianobar', 'siren', 'spacealarm', 'tugboat', 'alien', 'climb', 'persistent', 'echo', 'updown', 'vibrate', 'none'];
+const KIND = { done: 'Finished prints', problem: 'Problems', start: 'Started prints', layer: 'First layer done', progress: 'Progress at 25, 50 and 75%', care: 'Maintenance due', ask: 'Print requests', tips: 'AI advice after a failed print', deals: 'Daily filament prices' }, STYLE = [['discord', 'Discord'], ['slack', 'Slack'], ['ntfy', 'ntfy (phone app)'], ['gotify', 'Gotify'], ['json', 'Something else (JSON)']];
 /** Messages to a chat channel or another program. The address itself is never shown again. */
 function hookCard(list) {
   const ntfy = h('p', { class: 'note', hidden: true }, 'Install the ntfy app on your phone and subscribe to this topic there. Anyone who knows the address can read the messages, so keep it to yourself. This works without an encrypted address.');
   const where = e => { const on = e.target.value === 'ntfy', box = e.target.form.elements.url; ntfy.hidden = !on; if (on && !box.value) box.value = topic(); };
   const add = () => open('Send messages somewhere', [
     h('div', { class: 'pair' }, field('Where', select('style', STYLE, 'discord', { onchange: where })), field('Name', h('input', { name: 'name', required: true, maxlength: '40', placeholder: 'Workshop channel' }))),
-    field('Webhook address', h('input', { name: 'url', type: 'url', required: true, maxlength: '500', autocomplete: 'off', placeholder: 'https://' }), 'In Discord: channel settings, Integrations, Webhooks. In Slack: an app with Incoming Webhooks. Treat it like a password.'),
+    field('Webhook address', h('input', { name: 'url', type: 'url', required: true, maxlength: '500', autocomplete: 'off', placeholder: 'https://' }), 'In Discord: channel settings, Integrations, Webhooks. In Slack: an app with Incoming Webhooks. For Gotify: your server, /message?token= and an app token. Treat it like a password.'),
     h('div', { class: 'stack' }, Object.entries(KIND).map(([k, t]) => h('label', { class: 'check' }, h('input', { type: 'checkbox', name: k, checked: ['done', 'problem', 'care', 'ask'].includes(k) }), h('span', null, t)))),
     ntfy, h('p', { class: 'note' }, 'Printer and print names are sent to that service.'),
   ], 'Add', async d => { await api('POST', '/api/hooks', { name: d.get('name'), url: d.get('url'), style: d.get('style'), kinds: Object.keys(KIND).filter(k => d.get(k)) }); await loadSetup(); });
+  const pushover = () => open('Pushover', [
+    h('p', { class: 'dim small' }, 'Pushover is a phone app with a one-time price. Sign in on pushover.net: your user key is on the first page. Then create an application there and copy its API token.'),
+    h('div', { class: 'pair' }, field('User key', h('input', { name: 'user', required: true, autocomplete: 'off', spellcheck: 'false', maxlength: '30' })), field('API token', h('input', { name: 'token', type: 'password', required: true, autocomplete: 'off', maxlength: '30' }))),
+    field('Sound', select('sound', SOUNDS.map(x => [x, x === 'none' ? 'Silent' : x[0].toUpperCase() + x.slice(1)]), 'pushover')),
+    h('div', { class: 'stack' }, Object.entries(KIND).map(([k, t]) => h('label', { class: 'check' }, h('input', { type: 'checkbox', name: k, checked: ['done', 'problem', 'care'].includes(k) }), h('span', null, t)))),
+    h('p', { class: 'note' }, 'Printer and print names are sent to Pushover. Problems are sent as high priority.'),
+  ], 'Add', async d => { await api('POST', '/api/hooks', { style: 'pushover', name: 'Pushover', user: d.get('user'), token: d.get('token'), sound: d.get('sound'), kinds: Object.keys(KIND).filter(k => d.get(k)) }); await loadSetup(); });
   const text = () => open('Text my phone', [
     h('p', { class: 'dim small' }, 'Texts are sent through Twilio, from a phone number you rent there (about a dollar a month, plus about a cent a text in the US). Sign up at twilio.com, get a number, then copy the Account SID and Auth Token from the Twilio console. US numbers need Twilio\'s texting registration before texts arrive.'),
     h('div', { class: 'pair' }, field('Account SID', h('input', { name: 'sid', required: true, autocomplete: 'off', spellcheck: 'false', maxlength: '40', placeholder: 'AC…' })), field('Auth Token', h('input', { name: 'token', type: 'password', required: true, autocomplete: 'off', maxlength: '40' }))),
@@ -142,10 +150,10 @@ function hookCard(list) {
     h('div', { class: 'stack' }, Object.entries(KIND).map(([k, t]) => h('label', { class: 'check' }, h('input', { type: 'checkbox', name: k, checked: ['done', 'problem', 'tips'].includes(k) }), h('span', null, t)))),
     h('p', { class: 'note' }, 'Printer and print names go to Twilio and your phone company. Each text costs a little, so leave progress off.'),
   ], 'Add', async d => { await api('POST', '/api/hooks', { style: 'sms', name: 'Texts', sid: d.get('sid'), token: d.get('token'), from: d.get('from'), to: d.get('to'), kinds: Object.keys(KIND).filter(k => d.get(k)) }); await loadSetup(); });
-  return card('Texts, Discord, Slack, ntfy and other programs', h('p', { class: 'dim' }, 'A text or message when a print finishes or fails, a printer reports an error, or maintenance is due. It works for every printer.'),
+  return card('Texts, Pushover, Discord, Slack, ntfy, Gotify and more', h('p', { class: 'dim' }, 'A text or message when a print finishes or fails, a printer reports an error, or maintenance is due. It works for every printer.'),
     list.length > 0 && h('ul', { class: 'queue' }, list.map(x => h('li', null, h('div', { class: 'row between' }, h('div', { class: 'grow' }, h('p', { class: 'clip' }, x.name), h('p', { class: 'dim small clip' }, `${x.host}: ${x.kinds.map(k => (/^AI/.test(KIND[k]) ? KIND[k] : KIND[k].toLowerCase())).join(', ')}`)),
       h('button', { 'aria-label': `Test ${x.name}`, onclick: act(async () => { await api('POST', `/api/hooks/${x.id}/test`, {}); toast('Test message sent'); }) }, 'Test'), h('button', { class: 'danger', 'aria-label': `Remove ${x.name}`, onclick: then(() => api('DELETE', `/api/hooks/${x.id}`)) }, 'Remove'))))),
-    h('div', { class: 'row' }, h('button', { class: 'primary', onclick: text }, 'Text my phone'), h('button', { onclick: add }, 'Add another service')));
+    h('div', { class: 'row' }, h('button', { class: 'primary', onclick: text }, 'Text my phone'), h('button', { onclick: pushover }, 'Pushover'), h('button', { onclick: add }, 'Add another service')));
 }
 
 function devicesCard({ sessions }) {

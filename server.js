@@ -21,7 +21,7 @@ import { MakerWorld } from './lib/makerworld.js';
 import { metricsText, metricsAllowed } from './lib/metrics.js';
 import { HomeAssistant } from './lib/homeassistant.js';
 import { BambuCloud } from './lib/bambucloud.js';
-import { Stores, orderPlan } from './lib/stores.js';
+import { Stores, orderPlan, openShortLink } from './lib/stores.js';
 import { downloadsFolder } from './lib/downloads.js';
 import { Push } from './lib/alerts.js';
 import { Hooks } from './lib/hooks.js';
@@ -485,7 +485,7 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
       if (at('POST', '/api/goods/amazon/drop')) { manager.catalog.dropAmazon(b.sku); return ok(); }
       if (is('POST', 'spools', 'again')) return json(res, 200, manager.wantSpool(id));
       if (is('POST', 'spools', 'place')) { manager.placeSpool(id, b); return ok(); }
-      if (at('POST', '/api/wants')) { manager.addWant(b); return ok(); }
+      if (at('POST', '/api/wants')) { if (typeof b.link === 'string') b.link = await openShortLink(b.link.trim()); manager.addWant(b); return ok(); }
       if (at('POST', '/api/wants/ordered')) { manager.orderWants(b.ids, b.on !== false); return ok(); }
       if (at('POST', '/api/wants/plan')) return json(res, 200, { groups: orderPlan(manager.wantList().filter(w => w.state === 0 && (!Array.isArray(b.ids) || b.ids.includes(w.id)))) });
       if (at('POST', '/api/wants/cart')) {

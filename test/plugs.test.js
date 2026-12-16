@@ -89,3 +89,66 @@ test('cost: measured energy replaces the typical watts', () => {
   assert.equal(costs(prefs, { seconds: 3600, printer: 1 }).power.toFixed(3), '0.060');
   assert.equal(costs(prefs, { seconds: 3600, printer: 1, wh: 150 }).power.toFixed(3), '0.030');
 });
+
+import { Hooks } from '../lib/hooks.js';
+import { DatabaseSync } from 'node:sqlite';
+import { tally } from '../public/tally.js';
+
+test('alerts: pushover and gotify', async () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec("CREATE TABLE hooks (id INTEGER PRIMARY KEY, name TEXT, url TEXT, style TEXT, kinds TEXT, extra TEXT NOT NULL DEFAULT '')");
+  const wrap = { get: (q, ...a) => db.prepare(q).get(...a), all: (q, ...a) => db.prepare(q).all(...a), run: (q, ...a) => db.prepare(q).run(...a) };
+  const sent = [];
+  const hooks = new Hooks(wrap, async (url, body) => { sent.push([url, JSON.parse(body)]); return { ok: true }; }, () => 'https://bench.example');
+  assert.throws(() => hooks.add({ style: 'pushover', user: 'short', token: 'x'.repeat(30), kinds: ['done'] }), /user key/);
+  hooks.add({ style: 'pushover', user: 'u'.repeat(30), token: 't'.repeat(30), sound: 'siren', kinds: ['problem'] });
+  assert.throws(() => hooks.add({ style: 'gotify', name: 'G', url: 'http://10.0.0.9/message', kinds: ['problem'] }), /Gotify/);
+  hooks.add({ style: 'gotify', name: 'G', url: 'http://10.0.0.9/message?token=abc', kinds: ['problem'] });
+  assert.deepEqual(hooks.list().map(h => h.host), ['Pushover', '10.0.0.9']);
+  assert.ok(!JSON.stringify(hooks.list()).includes('t'.repeat(30)));
+  await hooks.send('problem', 'H2C stopped', 'Benchy did not finish.', 2);
+  const [p, g] = sent;
+  assert.equal(p[0], 'https://api.pushover.net/1/messages.json');
+  assert.deepEqual([p[1].sound, p[1].priority, p[1].url], ['siren', 1, 'https://bench.example/#printer/2']);
+  assert.equal(g[0], 'http://10.0.0.9/message?token=abc');
+  assert.deepEqual([g[1].priority, g[1].extras['client::notification'].click.url], [8, 'https://bench.example/#printer/2']);
+});
+
+test('statistics: success by material and time of day', () => {
+  const at = h => new Date(2026, 11, 10, h).getTime();
+  const rows = [
+    { p: 1, n: 'a', s: 'done', t: at(10), d: 3600, g: 10, m: [['PLA', 10]] },
+    { p: 1, n: 'b', s: 'failed', t: at(23), d: 3600, g: 10, m: [['PETG', 10]] },
+    { p: 1, n: 'c', s: 'done', t: at(23), d: 3600, g: 10, m: [['PETG', 5], ['PLA', 5]] },
+  ];
+  const t = tally(rows, { now: at(23) + 1 });
+  assert.deepEqual(t.typeRates.map(x => [x.name, x.prints, x.rate]).sort(), [['PETG', 2, 50], ['PLA', 2, 100]]);
+  assert.deepEqual(t.timeRates.map(x => [x.name, x.rate]), [['Morning (6–12)', 100], ['Evening (18–24)', 50]]);
+});
+
+import { readShopLink, openShortLink, orderPlan } from '../lib/stores.js';
+
+test('ordering: pasted Polymaker, Amazon and Bambu links each go the right way', async () => {
+  const poly = readShopLink('https://us.polymaker.com/products/matte-pla?variant=43631458091065&utm=x');
+  assert.deepEqual(poly, { link: 'https://shop.polymaker.com/products/matte-pla?variant=43631458091065', store: 'polymaker', variant: '43631458091065' });
+  assert.equal(readShopLink('https://us.store.bambulab.com/products/pla-basic-filament').shop, 'Bambu Lab');
+  assert.equal(readShopLink('https://www.amazon.com/gp/product/B07PGY2JP1?th=1').link, 'https://www.amazon.com/dp/B07PGY2JP1');
+  assert.equal(readShopLink('https://amazon.co.uk/Some-Name/dp/B07PGY2JP1/ref=sr_1').link, 'https://www.amazon.co.uk/dp/B07PGY2JP1');
+  assert.equal(readShopLink('https://us.store.bambulab.com/products/pla-basic-filament?id=1').store, undefined);
+
+  const hops = { 'https://amzn.to/3abc': 'https://www.amazon.com/dp/B07PGY2JP1?tag=x', 'https://a.co/d/evil': 'https://evil.example/dp/B07PGY2JP1' };
+  const get = async url => ({ headers: { get: () => hops[url] || null } });
+  assert.equal(await openShortLink('https://amzn.to/3abc', get), 'https://www.amazon.com/dp/B07PGY2JP1?tag=x');
+  assert.equal(await openShortLink('https://a.co/d/evil', get), 'https://a.co/d/evil'); // never leaves Amazon
+  assert.equal(await openShortLink('https://shop.polymaker.com/x', get), 'https://shop.polymaker.com/x');
+
+  const plan = orderPlan([
+    { id: 1, name: 'Matte PLA', count: 2, ...readShopLink('https://shop.polymaker.com/products/matte-pla?variant=43631458091065') },
+    { id: 2, name: 'Sunlu PLA', count: 3, link: readShopLink('https://www.amazon.com/gp/product/B07PGY2JP1').link },
+    { id: 3, name: 'PLA Basic', count: 1, link: 'https://us.store.bambulab.com/products/pla-basic-filament?id=1', shop: 'Bambu Lab' },
+  ]);
+  assert.deepEqual(plan.map(g => g.kind), ['cart', 'amazon', 'pages']);
+  assert.equal(plan[0].url, 'https://shop.polymaker.com/cart/43631458091065:2?storefront=true');
+  assert.equal(plan[1].url, 'https://www.amazon.com/gp/aws/cart/add.html?ASIN.1=B07PGY2JP1&Quantity.1=3');
+  assert.equal(plan[2].shop, 'Bambu Lab');
+});

@@ -53,7 +53,7 @@ const KINDS = [['problem', 'A print fails, pauses, loses contact or has a proble
 export function alertCard(st, sub, reload) {
   const title = 'Alerts on this device', kinds = sub && st.alerts.kinds, options = st.alerts.options || {}, boss = ['owner', 'operator'].includes(app.me.role);
   const save = (list, more = options) => api('POST', '/api/alerts', { sub: sub.toJSON(), kinds: list, options: more });
-  if (!isSecureContext) return card(title, h('p', { class: 'dim' }, 'Browsers only allow alerts on an encrypted (https) address. Set one up as described on this page, or use the ntfy app: choose Add under Discord, Slack, ntfy and other programs.'));
+  if (!isSecureContext) return card(title, h('p', { class: 'dim' }, 'Browsers only allow alerts on an encrypted (https) address. Set one up as described on this page, or use the ntfy app: or Pushover, under Texts, Pushover, Discord, Slack, ntfy, Gotify and more.'));
   if (!canAlert) return card(title, h('p', { class: 'dim' }, ios ? 'Add Print Bench to your home screen first (Share, then Add to Home Screen), and open it from there.' : "This browser can't receive alerts. Try Chrome, Edge or Safari."));
   if (!kinds) {
     return card(title, h('p', { class: 'dim' }, 'Get told when a print finishes, fails or needs you, also while this is closed.'),
