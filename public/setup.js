@@ -150,10 +150,19 @@ function hookCard(list) {
     h('div', { class: 'stack' }, Object.entries(KIND).map(([k, t]) => h('label', { class: 'check' }, h('input', { type: 'checkbox', name: k, checked: ['done', 'problem', 'tips'].includes(k) }), h('span', null, t)))),
     h('p', { class: 'note' }, 'Printer and print names go to Twilio and your phone company. Each text costs a little, so leave progress off.'),
   ], 'Add', async d => { await api('POST', '/api/hooks', { style: 'sms', name: 'Texts', sid: d.get('sid'), token: d.get('token'), from: d.get('from'), to: d.get('to'), kinds: Object.keys(KIND).filter(k => d.get(k)) }); await loadSetup(); });
-  return card('Texts, Pushover, Discord, Slack, ntfy, Gotify and more', h('p', { class: 'dim' }, 'A text or message when a print finishes or fails, a printer reports an error, or maintenance is due. It works for every printer.'),
+  const email = () => open('Email', [
+    h('p', { class: 'dim small' }, 'Emails are sent from your own mail account. For Gmail, Outlook, iCloud and Yahoo, make an app password in that account\'s security settings (it needs two-step sign-in on) and use it here instead of your usual password.'),
+    h('div', { class: 'pair' }, field('Send from', h('input', { name: 'user', type: 'email', required: true, autocomplete: 'off', maxlength: '120', placeholder: 'you@gmail.com' })), field('App password', h('input', { name: 'pass', type: 'password', required: true, autocomplete: 'new-password', maxlength: '200' }))),
+    field('Send to', h('input', { name: 'to', type: 'email', maxlength: '120', placeholder: 'The same address' }), 'Another address if you like, such as a family member\'s.'),
+    h('details', null, h('summary', null, 'Mail server'), h('p', { class: 'dim small' }, 'Filled in for Gmail, Outlook, iCloud, Yahoo, Proton and Fastmail. For others, see your provider\'s help pages.'),
+      h('div', { class: 'pair' }, field('Server', h('input', { name: 'host', maxlength: '120', autocomplete: 'off', spellcheck: 'false', placeholder: 'smtp.example.com' })), field('Port', select('port', [['465', '465 (encrypted)'], ['587', '587 (STARTTLS)']], '465')))),
+    h('div', { class: 'stack' }, Object.entries(KIND).map(([k, t]) => h('label', { class: 'check' }, h('input', { type: 'checkbox', name: k, checked: ['done', 'problem', 'care', 'digest'].includes(k) }), h('span', null, t)))),
+    h('p', { class: 'note' }, 'A test email is sent when you press Add. Printer and print names go to your mail provider.'),
+  ], 'Add', async d => { await api('POST', '/api/hooks', { style: 'email', name: 'Email', user: d.get('user'), pass: d.get('pass'), to: d.get('to'), host: d.get('host'), port: d.get('host') ? +d.get('port') : 0, kinds: Object.keys(KIND).filter(k => d.get(k)) }); await loadSetup(); });
+  return card('Email, texts, Pushover, Discord, Slack, ntfy, Gotify and more', h('p', { class: 'dim' }, 'An email, text or message when a print finishes or fails, a printer reports an error, or maintenance is due. It works for every printer.'),
     list.length > 0 && h('ul', { class: 'queue' }, list.map(x => h('li', null, h('div', { class: 'row between' }, h('div', { class: 'grow' }, h('p', { class: 'clip' }, x.name), h('p', { class: 'dim small clip' }, `${x.host}: ${x.kinds.map(k => (/^AI/.test(KIND[k]) ? KIND[k] : KIND[k].toLowerCase())).join(', ')}`)),
       h('button', { 'aria-label': `Test ${x.name}`, onclick: act(async () => { await api('POST', `/api/hooks/${x.id}/test`, {}); toast('Test message sent'); }) }, 'Test'), h('button', { class: 'danger', 'aria-label': `Remove ${x.name}`, onclick: then(() => api('DELETE', `/api/hooks/${x.id}`)) }, 'Remove'))))),
-    h('div', { class: 'row' }, h('button', { class: 'primary', onclick: text }, 'Text my phone'), h('button', { onclick: pushover }, 'Pushover'), h('button', { onclick: add }, 'Add another service')));
+    h('div', { class: 'row' }, h('button', { class: 'primary', onclick: email }, 'Email me'), h('button', { onclick: text }, 'Text my phone'), h('button', { onclick: pushover }, 'Pushover'), h('button', { onclick: add }, 'Add another service')));
 }
 
 function devicesCard({ sessions }) {

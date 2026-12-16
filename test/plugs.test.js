@@ -242,3 +242,54 @@ test('evening summary of the day, and a damp AMS with thirsty filament', async (
     m.dampWatch(2, s, t0 + 90 * 60000); assert.equal(alerts.length, 2, 'once a day');
   } finally { m.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('email alerts: talks to the mail server encrypted, signs in, and refuses one that cannot encrypt', async () => {
+  const net = await import('node:net'), { sendMail, compose, serverFor } = await import('../lib/mail.js'), { Hooks } = await import('../lib/hooks.js');
+  const heard = [];
+  const server = net.createServer(s => {
+    let starttls = false, data = false, buf = '';
+    s.write('220 mail.test ready\r\n');
+    s.on('data', d => {
+      buf += d;
+      let i;
+      while ((i = buf.indexOf('\r\n')) >= 0) {
+        const line = buf.slice(0, i); buf = buf.slice(i + 2);
+        if (data) { if (line === '.') { data = false; s.write('250 queued\r\n'); } else heard.push(line); continue; }
+        heard.push(line);
+        if (line.startsWith('EHLO')) s.write(`250-mail.test\r\n${server.tls === false ? '' : '250-STARTTLS\r\n'}250 AUTH PLAIN\r\n`);
+        else if (line === 'STARTTLS') { starttls = true; s.write('220 go ahead\r\n'); }
+        else if (line.startsWith('AUTH PLAIN')) s.write(Buffer.from(line.slice(11), 'base64').toString() === '\0me@example.com\0right' ? '235 ok\r\n' : '535 no\r\n');
+        else if (line.startsWith('MAIL') || line.startsWith('RCPT')) s.write('250 ok\r\n');
+        else if (line === 'DATA') { data = true; s.write('354 go\r\n'); }
+        else if (line === 'QUIT') s.end('221 bye\r\n');
+      }
+    });
+    s.on('error', () => {});
+  });
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  const port = server.address().port, open = () => new Promise(r => { const s = net.connect(port, '127.0.0.1', () => r(s)); }), upgrade = s => s; // the test server stands in for both
+  try {
+    const o = { host: 'mail.test', port: 587, user: 'me@example.com', pass: 'right', from: 'me@example.com', to: 'you@example.com', subject: 'X1 Carbon finished ✓', text: 'Clip\n.\nend' };
+    await sendMail(o, { open, upgrade, ms: 3000 });
+    assert.ok(heard.includes('STARTTLS'), 'encrypts on 587'); assert.ok(heard.includes('RCPT TO:<you@example.com>'));
+    const body = heard.slice(heard.indexOf('DATA') + 1);
+    assert.ok(body.includes('Subject: =?UTF-8?B?' + Buffer.from('X1 Carbon finished ✓').toString('base64') + '?='));
+    assert.equal(Buffer.from(body.slice(body.indexOf('') + 1).join(''), 'base64').toString(), 'Clip\r\n.\r\nend', 'a dot line can not end the message early');
+    await assert.rejects(sendMail({ ...o, pass: 'wrong' }, { open, upgrade, ms: 3000 }), /app password/);
+    server.tls = false;
+    await assert.rejects(sendMail(o, { open, upgrade, ms: 3000 }), /cannot encrypt/);
+    assert.doesNotMatch(compose({ ...o, subject: 'a\r\nBcc: x@y.z' }), /\r\nBcc:/, 'no header can be slipped in');
+    assert.deepEqual(serverFor('someone@gmail.com'), { host: 'smtp.gmail.com', port: 465 });
+
+    const { DatabaseSync } = await import('node:sqlite'), db = new DatabaseSync(':memory:');
+    db.exec('CREATE TABLE hooks (id INTEGER PRIMARY KEY, name TEXT, url TEXT, style TEXT, kinds TEXT, extra TEXT)');
+    const wrap = { run: (q, ...a) => db.prepare(q).run(...a), get: (q, ...a) => db.prepare(q).get(...a), all: (q, ...a) => db.prepare(q).all(...a) }, sent = [];
+    const hooks = new Hooks(wrap, null, () => 'https://print-bench.example.ts.net', null, async m => { if (m.pass !== 'abcd efgh'.replace(' ', '')) throw new Error('The mail server did not accept the address and password.'); sent.push(m); });
+    await assert.rejects(hooks.add({ style: 'email', user: 'me@gmail.com', pass: 'nope', kinds: ['done'] }), /did not accept/);
+    await hooks.add({ style: 'email', user: 'me@gmail.com', pass: 'abcd efgh', to: 'mom@example.com', kinds: ['done', 'care'] });
+    assert.equal(sent[0].host, 'smtp.gmail.com'); assert.equal(sent[0].to, 'mom@example.com');
+    assert.deepEqual(hooks.list().map(x => x.host), ['email to …@example.com']); assert.doesNotMatch(JSON.stringify(hooks.list()), /abcdefgh/);
+    await hooks.send('done', 'X1 Carbon finished', 'Clip', 2); await hooks.send('progress', 'X1 Carbon is at 50%', '', 2);
+    assert.equal(sent.length, 2); assert.equal(sent[1].subject, 'X1 Carbon finished'); assert.match(sent[1].text, /Clip[\s\S]*#printer\/2/);
+  } finally { server.close(); }
+});

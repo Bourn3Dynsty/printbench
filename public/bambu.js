@@ -2,6 +2,7 @@
 import { h, api, act, open, field, show, dialog, toast } from './ui.js';
 import { app, icon } from './common.js';
 import { printSheet, sliceDialog } from './slicer.js';
+import { queueDialog } from './jobs.js';
 
 export const bambuAccount = () => api('GET', '/api/bambu');
 
@@ -45,20 +46,21 @@ async function arrive(list, id) {
   return null;
 }
 
-/** Fetches one MakerWorld print profile and goes on to print it: straight away if it is sliced, else through the slicer. */
-export async function printProfile(x, title) {
+/** Fetches one MakerWorld print profile and goes on to print it: straight away if it is sliced, else through the slicer.
+ *  then 'queue' adds it to the queue instead, slicing it first if it needs that. */
+export async function printProfile(x, title, then = 'print') {
   show(`Getting ${title}`, h('div', { class: 'stack' }, h('p', { role: 'status' }, h('progress', { 'aria-label': 'Downloading' })), h('p', { class: 'dim' }, `Fetching "${x.title || 'the print profile'}" from MakerWorld. It is saved under Files, in the folder MakerWorld.`)), h('button', { onclick: () => dialog.close() }, 'Close'));
   let r;
   try { r = await api('POST', '/api/makerworld/get', { instance: x.id }); } catch (e) {
-    if (/sign in/i.test(e.message) && app.me.admin) { dialog.close(); return signInDialog(() => printProfile(x, title)); }
+    if (/sign in/i.test(e.message) && app.me.admin) { dialog.close(); return signInDialog(() => printProfile(x, title, then)); }
     return show('That did not work', h('p', { class: 'note' }, e.message), h('button', { onclick: () => dialog.close() }, 'Close'));
   }
   dialog.close();
-  return printArrived(r);
+  return printArrived(r, then);
 }
 /** After a file was added: a sliced one opens the print sheet, a model the slicer, as soon as the page knows of it. */
-export async function printArrived(r) {
-  if (r.shape) { const s = await arrive('shapes', r.id); return s ? sliceDialog(s) : app.go('files'); }
+export async function printArrived(r, then = 'print') {
+  if (r.shape) { const s = await arrive('shapes', r.id); return s ? sliceDialog(s, undefined, then) : app.go('files'); }
   const f = await arrive('files', r.id);
-  return f ? printSheet(f) : app.go('files');
+  return !f ? app.go('files') : then === 'queue' ? queueDialog(f) : printSheet(f);
 }

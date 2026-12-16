@@ -17,7 +17,8 @@ function noSlicer() {
     h('ul', { class: 'plain' }, h('li', null, app.me.web ? 'Connect your main PC under Settings, Your desktop. It slices whenever it is on.' : 'Install them on this PC.'), app.me.web && h('li', null, 'Or slice on the server, so your PC can stay off: on the server, in the Print Bench folder, run ', h('code', null, 'git pull'), ' and then ', h('code', null, 'docker compose --profile slicer up -d --build'), '. The first start downloads about 330 MB, and the server slicer shows up here a minute later. Use that same command for updates from then on.'))), h('button', { class: 'primary', onclick: () => dialog.close() }, 'Close'));
 }
 
-export async function sliceDialog(s, printerId) {
+/** then: 'print' opens the print sheet when it is sliced, 'queue' adds it to the queue. */
+export async function sliceDialog(s, printerId, then = 'print') {
   const list = usable();
   if (!list.length) return app.data.printers.length ? noSlicer() : toast('Add a printer first.');
   let look; try { look = await api('GET', `/api/shapes/${s.id}/slice`); } catch (e) { return toast(e.message); }
@@ -54,15 +55,15 @@ export async function sliceDialog(s, printerId) {
     h('details', { class: 'stack' }, h('summary', null, 'More'), h('div', { class: 'pair' }, field('Walls', num('walls', was.walls ?? 2, 1, 10)), field('Brim', select('brim', [['auto', 'When needed'], ['none', 'None'], ['wide', 'Always']], 'auto'))),
       field('Build plate', select('bed', [['Textured PEI Plate', 'Textured PEI'], ['High Temp Plate', 'Smooth PEI or high temperature'], ['Cool Plate', 'Cool plate'], ['Engineering Plate', 'Engineering plate']], was.bed || 'Textured PEI Plate'), 'It sets the bed temperature, so pick the one that is on the printer.'),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'turn' }), h('span', null, 'Turn the model so it needs the least support'))),
-    h('label', { class: 'switch' }, h('input', { type: 'checkbox', name: 'go', checked: was.go !== false }), h('span', { class: 'grow' }, 'Print when it is sliced', h('small', { class: 'dim' }, 'Opens the print sheet as soon as the file is ready.'))),
+    h('label', { class: 'switch' }, h('input', { type: 'checkbox', name: 'go', checked: then === 'queue' || was.go !== false }), then === 'queue' ? h('span', { class: 'grow' }, 'Add to the queue when it is sliced', h('small', { class: 'dim' }, 'Asks which printer, how many copies and by when, as soon as the file is ready.')) : h('span', { class: 'grow' }, 'Print when it is sliced', h('small', { class: 'dim' }, 'Opens the print sheet as soon as the file is ready.'))),
     by,
   ], 'Slice', async d => {
     const p = printer(), slots = p.status.slots || [];
     const filaments = parts.map((c, i) => { const x = d.get(`slot${i}`) === '' ? null : slots.find(y => String(y.id) === d.get(`slot${i}`)); return { name: d.get(`kind${i}`), color: x?.color || c.color || '#808080', ...(x && { slot: x.id }) }; });
     const b = { printerId: p.id, nozzle: d.get('nozzle'), quality: d.get('quality'), support: d.get('support'), infill: +d.get('infill'), copies: +d.get('copies'), scale: +d.get('scale'), walls: +d.get('walls'), brim: d.get('brim'), bed: d.get('bed'), turn: !!d.get('turn'), plate: +(d.get('plate') || 1), filaments };
     const { id } = await api('POST', `/api/shapes/${s.id}/slice`, b);
-    remember('last', { printerId: p.id, quality: b.quality, infill: b.infill, walls: b.walls, bed: b.bed, go: !!d.get('go') });
-    setTimeout(() => waitDialog(id, s.name, !!d.get('go'))); // once this dialog has closed
+    remember('last', { printerId: p.id, quality: b.quality, infill: b.infill, walls: b.walls, bed: b.bed, go: then === 'queue' ? was.go : !!d.get('go') });
+    setTimeout(() => waitDialog(id, s.name, d.get('go') ? then : false)); // once this dialog has closed
   });
   where.addEventListener('change', () => { const n = sizeOf(printer()); if (![...nozzle.options].some(o => o.value === n)) nozzle.append(h('option', { value: n }, `${n} mm`)); nozzle.value = n; load(); });
   nozzle.addEventListener('change', load);
@@ -84,6 +85,7 @@ export function waitDialog(id, name, go = false) {
     clearInterval(look);
     if (!f) { title.textContent = 'That did not work'; box.replaceChildren(h('p', { class: 'note', role: 'status' }, j?.error || 'The slicing was lost. Try again.')); return; }
     const pl = f.meta.plates[0], pr = p();
+    if (go === 'queue') return queueDialog(f); // straight on to the queue, as asked
     if (go && pr) return printNow(f, pl.index, pr); // straight on to the print sheet, as asked
     title.textContent = 'Ready to print';
     box.replaceChildren(h('div', { class: 'now' }, thumb(f.id, pl.index, pl.thumb), h('div', null, h('h3', null, f.name), h('p', { class: 'dim num', role: 'status' }, [pl.seconds && `about ${time(pl.seconds)}`, pl.grams && grams(pl.grams)].filter(Boolean).join(', ')))),

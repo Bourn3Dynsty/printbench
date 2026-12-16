@@ -35,7 +35,7 @@ export async function takeShared() {
     return;
   }
   const words = [url, text, title].filter(Boolean).join(' '), world = WORLD.exec(words);
-  if (world) return openModel({ id: Number(world[1]), title: title || 'MakerWorld model' });
+  if (world) return openModel({ id: Number(world[1]), profile: Number(/profileId[-=](\d{1,12})/i.exec(words)?.[1]) || 0, title: title || 'MakerWorld model' });
   const link = /https?:\/\/\S+/i.exec(words)?.[0];
   if (link) return printFromLink(link);
   toast('Share a 3MF, G-code or STL file, or a link to a model, to print it here.');

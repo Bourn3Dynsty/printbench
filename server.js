@@ -464,7 +464,7 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
       if (at('POST', '/api/care')) { manager.saveCare(b); return ok(); }
       if (is('POST', 'care')) { manager.saveCare(b, id); return ok(); }
       if (is('POST', 'care', 'done')) { manager.careDone(id, b.note, b.part); return ok(); }
-      if (at('POST', '/api/hooks')) { onlyHere(); hooks.add(b); return ok(); }
+      if (at('POST', '/api/hooks')) { onlyHere(); await hooks.add(b); return ok(); }
       if (is('POST', 'hooks', 'test')) { onlyHere(); await hooks.test(id); return ok(); }
       if (is('POST', 'jobs', 'move')) { manager.moveJob(id, b.dir); return ok(); }
       if (is('POST', 'jobs', 'start')) { await manager.checkNozzles(id, b); manager.startJob(id, b).catch(e => console.error(e)); who(); return ok(); }
