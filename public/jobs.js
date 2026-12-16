@@ -123,7 +123,10 @@ export function startDialog(j) {
     const mapping = {};
     for (const f of pl?.filaments || []) if (d.get(`f${f.id}`)) mapping[f.id] = +d.get(`f${f.id}`);
     const set = later() ? new Date(d.get('at')).getTime() : 0, options = m.bambu ? { level: !!d.get('level'), timelapse: !!d.get('timelapse'), flow: !!d.get('flow') } : undefined;
-    try { await api('POST', `/api/jobs/${j.id}/${set ? 'plan' : 'start'}`, { mapping, confirm: [...confirm], options, ...(set && { at: set }), ...(only() && { sendOnly: true }) }); if (set) toast(`Set to start ${new Date(set).toLocaleString([], { weekday: 'long', hour: 'numeric', minute: '2-digit' })}`); }
+    try { await api('POST', `/api/jobs/${j.id}/${set ? 'plan' : 'start'}`, { mapping, confirm: [...confirm], options, ...(set && { at: set }), ...(only() && { sendOnly: true }) }); if (set) toast(`Set to start ${new Date(set).toLocaleString([], { weekday: 'long', hour: 'numeric', minute: '2-digit' })}`);
+      // As on Bambu Handy: on a phone, the printer's own page with its camera comes up once the print is sent.
+      if (!set && !only() && j.printer_id && matchMedia('(max-width: 760px)').matches) setTimeout(() => { location.hash = `printer/${j.printer_id}`; }, 50);
+    }
     catch (e) {
       if (!e.confirm || e.confirm === 'bed') throw e;
       confirm.add(e.confirm); // pressing the button again accepts exactly this warning
