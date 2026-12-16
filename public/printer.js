@@ -150,6 +150,7 @@ function carePanel(p) {
     s.canCalibrate && h('button', { disabled: !isIdle(p), onclick: () => bedClear(p, `Calibrate ${p.name}?`, 'It measures the bed and its own vibration. This takes a while, makes noise and shakes the printer.', 'Calibrate', 'calibrate') }, 'Calibrate'),
     app.me.admin && h('button', { onclick: () => checkPrinter(p) }, 'Check connection'),
     app.me.admin && !p.plug && h('button', { onclick: () => plugDialog(p) }, 'Smart plug'),
+    app.me.admin && h('button', { onclick: () => wledDialog(p) }, 'Status light'),
     app.me.admin && h('button', { onclick: () => printerDialog(p) }, 'Edit printer')));
 }
 
@@ -162,6 +163,13 @@ function plugDialog(p) {
     h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'autoOff', checked: g.autoOff ?? true }), h('span', null, 'Turn the printer off after a print', h('small', { class: 'dim', style: 'display:block' }, 'Only once the nozzle and the bed are below 45 °C, and never while something prints.'))),
     field('Wait after the print (minutes)', h('input', { name: 'minutes', type: 'number', min: '0', max: '240', inputmode: 'numeric', value: String(g.minutes ?? 10) }))],
   'Save', d => api('POST', `/api/printers/${p.id}/plug`, { kind: d.get('kind'), host: d.get('host'), autoOff: !!d.get('autoOff'), minutes: +d.get('minutes') }));
+}
+function wledDialog(p) {
+  const w = p.wled || {};
+  open(`Status light for ${p.name}`, [h('p', { class: 'dim' }, 'A WLED light strip shows how the printer is doing: blue filling up while it prints, yellow when paused, green when done, red when it needs you, dim white when ready.'),
+    field('Address of the WLED light', h('input', { name: 'host', maxlength: '120', value: w.host || '', placeholder: '10.0.0.71', autocomplete: 'off', inputmode: 'url' }), 'Leave empty to stop using it.'),
+    field('Brightness', h('input', { name: 'bri', type: 'range', min: '10', max: '255', value: String(w.bri ?? 128) }))],
+  'Save', d => api('POST', `/api/printers/${p.id}/wled`, { host: d.get('host'), bri: +d.get('bri') }));
 }
 /** The printer's power, through its smart plug. Shown also when the printer is off, so it can be turned on. */
 function powerPanel(p) {

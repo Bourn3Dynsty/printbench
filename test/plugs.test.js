@@ -43,3 +43,49 @@ test('metrics: only the token set on the server lets a scraper in', () => {
   assert.equal(metricsAllowed('Bearer short', 'short'), false);
   assert.equal(metricsAllowed('', undefined), false);
 });
+
+import { haState, haDiscovery, HomeAssistant } from '../lib/homeassistant.js';
+import { wledState } from '../lib/wled.js';
+import { costs } from '../public/cost.js';
+import { EventEmitter } from 'node:events';
+
+test('home assistant: state, discovery and commands', async () => {
+  const s = { online: true, state: 'printing', progress: 41.6, remaining: 3600, jobName: 'Benchy', nozzles: [{ temp: 220 }], bed: { temp: 60 }, chamber: null, light: true };
+  const st = haState({ id: 2 }, s, { reached: true, on: true, watts: 150 }, 0);
+  assert.deepEqual([st.state, st.progress, st.remaining, st.finish, st.power, st.light, st.plug], ['printing', 42, 60, new Date(3600000).toISOString(), 150, 'ON', 'ON']);
+  const d = haDiscovery({ id: 2, name: 'H2C', model: 'h2c' });
+  assert.ok(d.some(([t, c]) => t === 'homeassistant/light/printbench_2_light/config' && c.command_topic === 'printbench/2/light/set'));
+
+  const published = [], done = [];
+  const client = Object.assign(new EventEmitter(), { connected: true, publish: (t, m) => published.push([t, m]), subscribe() {}, end() {} });
+  const settings = new Map();
+  const m = Object.assign(new EventEmitter(), {
+    db: { get: (_q, k) => settings.has(k) ? { value: settings.get(k) } : undefined, run: (q, k, v) => (q.startsWith('DELETE') ? settings.delete(k) : settings.set(k, v)), all: () => [{ id: 2, name: 'H2C', model: 'h2c' }] },
+    drivers: new Map([[2, { status: s }]]), changed() {}, control: async (...a) => done.push(a), switchPlug: async (...a) => done.push(['plug', ...a]),
+  });
+  const ha = new HomeAssistant({ manager: m, connect: () => client });
+  assert.throws(() => ha.save({ url: 'http://x' }), /broker/);
+  ha.save({ url: 'mqtt://10.0.0.5:1883', user: 'pb', password: 'secret-word' });
+  assert.equal(ha.view().hasPassword, true);
+  assert.ok(!JSON.stringify(ha.view()).includes('secret-word'));
+  client.emit('connect');
+  assert.ok(published.some(([t]) => t === 'printbench/2/state'));
+  await ha.command('printbench/2/light/set', 'OFF');
+  await ha.command('printbench/2/plug/set', 'ON');
+  assert.deepEqual(done, [[2, 'light', false], ['plug', 2, true]]);
+  ha.close();
+});
+
+test('wled: colours and progress for each state', () => {
+  assert.deepEqual(wledState({ online: false }), { on: false });
+  const p = wledState({ online: true, state: 'printing', progress: 63 }, 200);
+  assert.equal(p.seg[0].fx, 98); assert.equal(p.seg[0].ix, 63);
+  assert.deepEqual(wledState({ online: true, state: 'finished' }).seg[0].col[0], [0, 200, 70]);
+  assert.deepEqual(wledState({ online: true, state: 'idle', errors: ['x'] }).seg[0].col[0], [255, 30, 20]);
+});
+
+test('cost: measured energy replaces the typical watts', () => {
+  const prefs = { kwh: 0.2, machines: { 1: [300, 0] } };
+  assert.equal(costs(prefs, { seconds: 3600, printer: 1 }).power.toFixed(3), '0.060');
+  assert.equal(costs(prefs, { seconds: 3600, printer: 1, wh: 150 }).power.toFixed(3), '0.030');
+});

@@ -19,6 +19,10 @@ The setup it is made for: **the server** runs Print Bench day and night and look
 - **Browser tab:** shows the progress and time left of what is printing.
 - **Queue:** **Copy** in a queued print's Edit window adds the same print again.
 - **Camera light:** Settings, *Turn the chamber light on while a camera is open*.
+- **Home Assistant:** Settings, Home Assistant, Connect. Give the MQTT broker (such as the Mosquitto add-on). Each printer shows up by itself with its state, progress, time left, temperatures and power, plus a switch for the chamber light and the smart plug.
+- **WLED status light:** on a printer's page, Maintenance, **Status light**. Blue fills up with the progress while it prints, yellow when paused, green when done, red when it needs you.
+- **Energy:** with a smart plug, each print's electricity is measured and used for its cost, and Statistics shows the kWh.
+- **Alerts** about a print say who sent it; queue cards show the filament types.
 - **Prometheus:** `/metrics` gives temperatures, progress, plug power and print totals. Signed-in browsers can open it; for a scraper, put `PRINT_BENCH_METRICS_TOKEN=<a long random word>` in `.env` next to `compose.yaml` and have it send `Authorization: Bearer <that word>`.
 
 ## Run it on a home server with Docker

@@ -1,8 +1,9 @@
 // What a print costs. Used by the server when a print ends, and by the pages for estimates.
 /** prefs holds the prices: filament per kg, electricity per kWh, and for each printer its average watts and cost per hour. */
-export function costs(prefs, { grams = 0, seconds = 0, printer, perKg }) {
+/** wh: the energy a smart plug measured, used instead of the printer's typical watts. */
+export function costs(prefs, { grams = 0, seconds = 0, printer, perKg, wh }) {
   const [watts = 0, hourly = 0] = prefs.machines?.[printer] || [], hours = seconds / 3600;
-  const filament = (grams || 0) / 1000 * (perKg ?? prefs.price ?? 0), power = watts / 1000 * hours * (prefs.kwh || 0), machine = hourly * hours;
+  const filament = (grams || 0) / 1000 * (perKg ?? prefs.price ?? 0), power = (wh ?? watts * hours) / 1000 * (prefs.kwh || 0), machine = hourly * hours;
   return { filament, power, machine, total: filament + power + machine };
 }
 /** True once any price is set, so nothing is shown as costing 0 only because nobody filled it in. */

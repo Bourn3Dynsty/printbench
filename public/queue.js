@@ -53,7 +53,7 @@ function item(w, i) {
     h('div', { class: 'steps2' }, iconButton('up', `Move ${w.name} up`, act(() => api('POST', `/api/queue/${w.id}/move`, { dir: -1 })), { small: true, disabled: i === 0 }), iconButton('down', `Move ${w.name} down`, act(() => api('POST', `/api/queue/${w.id}/move`, { dir: 1 })), { small: true, disabled: i === app.data.waiting.length - 1 })),
     thumb(w.file_id, w.plate, pl?.thumb),
     h('div', { class: 'grow' }, h('p', null, h('b', { class: 'file' }, w.name), w.tag && h('span', { class: 'tag' }, `Only ${w.tag}`)),
-      h('p', { class: 'dim small num' }, [`Plate ${w.plate}`, pl?.seconds && time(pl.seconds), pl?.grams && grams(pl.grams)].filter(Boolean).join(' · '), ' ', pl?.filaments.map(x => h('span', { class: 'dot', color: x.color, title: x.type }))),
+      h('p', { class: 'dim small num' }, [`Plate ${w.plate}`, pl?.seconds && time(pl.seconds), pl?.grams && grams(pl.grams), [...new Set((pl?.filaments || []).map(x => x.type).filter(Boolean))].join(', ')].filter(Boolean).join(' · '), ' ', pl?.filaments.map(x => h('span', { class: 'dot', color: x.color, title: x.type }))),
       (w.due || w.note) && h('p', { class: 'small' }, w.due && h('span', { class: dueClass(w) }, dueText(w.due)), w.due && w.note && ' · ', w.note), w.asked && h('p', { class: 'dim small' }, `Asked by ${w.asked}`), h('p', { class: 'dim small' }, best ? `${best.p.name}: ${best.why}` : w.tag ? `No printer tagged ${w.tag} can run this file` : 'None of your printers can run this file')),
     amount(w),
     h('div', { class: 'row' }, iconButton('edit', `Edit ${w.name}`, () => editDialog(w), { small: true }),

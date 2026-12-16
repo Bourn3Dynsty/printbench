@@ -19,6 +19,7 @@ import { Meanings } from './lib/meanings.js';
 import { Firmware } from './lib/firmware.js';
 import { MakerWorld } from './lib/makerworld.js';
 import { metricsText, metricsAllowed } from './lib/metrics.js';
+import { HomeAssistant } from './lib/homeassistant.js';
 import { BambuCloud } from './lib/bambucloud.js';
 import { Stores, orderPlan } from './lib/stores.js';
 import { downloadsFolder } from './lib/downloads.js';
@@ -51,7 +52,7 @@ const deviceName = ua => {
  *  - web:    for a home server or Docker. Open to the network, so everything needs a sign-in,
  *            and a signed-in device can change setup.
  */
-export function createApp(manager, { remotePort = 8486, tailscale = new Tailscale(remotePort), autostart = new Autostart(ROOT), launcher = new Launcher(), makerworld = new MakerWorld(), cloud = new BambuCloud({ dir: manager.dir }), stores = new Stores(), deliver, post, form, restart = () => {} } = {}) {
+export function createApp(manager, { remotePort = 8486, tailscale = new Tailscale(remotePort), autostart = new Autostart(ROOT), launcher = new Launcher(), makerworld = new MakerWorld(), cloud = new BambuCloud({ dir: manager.dir }), home = new HomeAssistant({ manager }), stores = new Stores(), deliver, post, form, restart = () => {} } = {}) {
   const misses = new Map(); // wrong friend links, by address
   const STATIC = new Map(fs.readdirSync(path.join(ROOT, 'public')).map(f => {
     const body = fs.readFileSync(path.join(ROOT, 'public', f)), type = TYPES[path.extname(f)] || 'application/octet-stream';
@@ -284,6 +285,7 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
     if (at('GET', '/api/makerworld')) return json(res, 200, await makerworld.search(Object.fromEntries(url.searchParams)));
     // Your Bambu Lab account, only for MakerWorld downloads. Signing in and out is for the owner.
     if (at('GET', '/api/bambu')) return json(res, 200, cloud.view());
+    if (at('GET', '/api/homeassistant')) { onlyHere(); return json(res, 200, { mqtt: home.view() }); }
     if (is('GET', 'makerworld')) return json(res, 200, await makerworld.model(id));
     if (is('GET', 'printers', 'activity')) return json(res, 200, { rows: manager.recentActivity(id) });
     if (is('GET', 'printers', 'temps')) return json(res, 200, { rows: manager.recentTemps(id) });
@@ -379,6 +381,7 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
     if (is('DELETE', 'hooks')) { onlyHere(); hooks.remove(id); return ok(); }
     if (is('DELETE', 'spools')) { manager.deleteSpool(id); return ok(); }
     if (at('DELETE', '/api/bambu')) { onlyHere(); cloud.signOut(); return ok(); }
+    if (at('DELETE', '/api/homeassistant')) { onlyHere(); home.save(null); return ok(); }
     if (is('DELETE', 'sessions')) { onlyHere(); access.signOut(id); dropClients(s => s === id); return ok(); }
     if (method === 'POST') {
       const b = await readJson(req);
@@ -395,6 +398,8 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
       if (is('POST', 'printers', 'fetch')) return json(res, 200, { id: await manager.fetchKept(id, b.name) });
       if (is('POST', 'printers', 'drop')) { await manager.dropKept(id, b.name); return ok(); }
       if (is('POST', 'printers', 'control')) { await manager.control(id, b.action, b.value); return ok(); }
+      if (at('POST', '/api/homeassistant')) { onlyHere(); home.save(b); return ok(); }
+      if (is('POST', 'printers', 'wled')) { onlyHere(); await manager.saveWled(id, b); return ok(); }
       if (is('POST', 'printers', 'plug')) { onlyHere(); await manager.savePlug(id, b); return ok(); }
       if (is('POST', 'printers', 'power')) { await manager.switchPlug(id, !!b.on); return ok(); }
       if (at('POST', '/api/jobs/many')) return json(res, 200, manager.startMany(b, session?.person || ''));
@@ -518,7 +523,7 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
     if (!mine) console.error(e.message);
     json(res, mine ? e.status : 502, { error: e.message, confirm: e.confirm, link: e.link, command: e.command });
   }));
-  return { local: serve('local'), remote: serve('remote'), web: serve('web'), access, push };
+  return { local: serve('local'), remote: serve('remote'), web: serve('web'), access, push, home };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -552,6 +557,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     console.log(`Print Bench is running on port ${port}.`);
     app.access.setupCode();
     linkSidecar(manager, process.env.PRINT_BENCH_SLICER_LINK, port);
-    for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { manager.close(); process.exit(0); });
+    for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { app.home.close(); manager.close(); process.exit(0); });
   } else console.log(`Print Bench is running at http://localhost:${port}\nKeep this window open. Closing it stops the app, but prints keep going.`);
 }
