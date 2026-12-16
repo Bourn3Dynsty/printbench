@@ -3,6 +3,7 @@ import { $, h, api, act, open, field, select, toast, hooks } from './ui.js';
 import { app, choices, stateOf, iconButton, theme } from './common.js';
 import { programsCard, peopleCard, ownPasswordCard } from './programs.js';
 import { friendsCard } from './friendlinks.js';
+import { accountCard } from './bambu.js';
 import { desktopCard, moveCard } from './desk.js';
 import { menuDialog, logDialog } from './shop.js';
 import { subscription, alertCard, appCard } from './phone.js';
@@ -13,13 +14,13 @@ const then = (fn, anyone) => act(async () => { await fn(); await loadSetup(); },
 const out = (href, text) => h('a', { href, target: '_blank', rel: 'noopener noreferrer' }, text);
 
 export async function loadSetup() {
-  let st, sub = null, hooks2 = null, programs = null, people = null, desk = null;
+  let st, sub = null, hooks2 = null, programs = null, people = null, desk = null, bambu = null;
   try {
     sub = await subscription().catch(() => null);
     st = await api('GET', `/api/setup${sub ? `?endpoint=${encodeURIComponent(sub.endpoint)}` : ''}`);
-    if (app.me.admin) [{ hooks: hooks2 }, programs, people, desk] = await Promise.all([api('GET', '/api/hooks'), programsCard(loadSetup), peopleCard(loadSetup), app.me.web && desktopCard(loadSetup)]);
+    if (app.me.admin) [{ hooks: hooks2 }, programs, people, desk, bambu] = await Promise.all([api('GET', '/api/hooks'), programsCard(loadSetup), peopleCard(loadSetup), app.me.web && desktopCard(loadSetup), accountCard(loadSetup)]);
   } catch (e) { $('.setup')?.replaceChildren(h('p', { class: 'error' }, e.message)); return; }
-  $('.setup')?.replaceChildren(...[app.me.admin && printersCard(), app.me.admin && friendsCard(loadSetup), desk, programs, app.me.person && ownPasswordCard(() => hooks.signedOut()), lookCard(), app.me.admin && printingCard(), app.me.admin && presetCard(), app.me.admin && costCard(),
+  $('.setup')?.replaceChildren(...[app.me.admin && printersCard(), app.me.admin && friendsCard(loadSetup), bambu, desk, programs, app.me.person && ownPasswordCard(() => hooks.signedOut()), lookCard(), app.me.admin && printingCard(), app.me.admin && presetCard(), app.me.admin && costCard(),
     ...(st.web ? [appCard(st), alertCard(st, sub, loadSetup), app.me.admin && people, devicesCard(st), app.me.admin && passwordCard(), signOutCard(st)]
       : st.local ? [phoneCard(st), alertCard(st, sub, loadSetup), people, devicesCard(st), st.autostart !== null && startCard(st)] : [appCard(st), alertCard(st, sub, loadSetup), signOutCard(st)]), hooks2 && hookCard(hooks2), app.me.admin && logCard(), app.me.admin && moveCard()].filter(Boolean));
 }

@@ -95,6 +95,12 @@ export function startDialog(j) {
       return [s.id, `${s.label}: ${s.type || (s.unknown || s.id >= 247 ? 'not reported' : 'empty')}${short}`];
     })], bestSlot(f, slots) ?? '', { required: true, 'data-pick': '' })));
   const warn = h('p', { class: 'note', hidden: true });
+  // The same switches as on the printer's screen and in Bambu Handy. They start as the printer would choose.
+  const toggle = (name, label, on, note) => h('label', { class: 'switch' }, h('input', { type: 'checkbox', name, checked: on }), h('span', { class: 'grow' }, label, note && h('small', { class: 'dim' }, note)));
+  const opts = m.bambu && h('div', { class: 'stack opts' }, h('h3', null, 'Print options'),
+    toggle('level', 'Bed leveling', true, 'Measures the bed first. Leave it on unless the bed has just been leveled.'),
+    toggle('timelapse', 'Timelapse', !!p.status.timelapse, 'Saved on the USB stick.'),
+    toggle('flow', 'Flow dynamics calibration', false, 'Worth it for a new filament.'));
   // Starting later: the same checks now, and the printer must not have been touched when the time comes.
   const two = n => String(n).padStart(2, '0'), stamp = t => { const x = new Date(t); return `${x.getFullYear()}-${two(x.getMonth() + 1)}-${two(x.getDate())}T${two(x.getHours())}:${two(x.getMinutes())}`; };
   const when = select('when', [['now', 'Now'], ['later', 'At a set time'], ...(m.nozzles ? [['send', 'Only send the file']] : [])], m.nozzles && busyNow ? 'send' : 'now'), at = h('input', { name: 'at', type: 'datetime-local', value: stamp(Date.now() + 3600000), min: stamp(Date.now()), max: stamp(Date.now() + 2 * 864e5) }), atField = field('Start at', at);
@@ -107,7 +113,7 @@ export function startDialog(j) {
   let form;
   const dlg = open(`Print on ${p.name}`, [
     h('div', { class: 'now' }, thumb(j.file_id, j.plate, pl?.thumb), h('div', null, h('h3', null, j.name), h('p', { class: 'dim' }, `Plate ${j.plate}${pl?.seconds ? `, about ${time(pl.seconds)}` : ''}`))),
-    rows.length > 0 && h('div', { class: 'stack' }, h('h3', null, 'Filament'), rows),
+    rows.length > 0 && h('div', { class: 'stack' }, h('h3', null, 'Filament'), rows), opts,
     p.status.noStick && h('p', { class: 'note' }, `There is no ${m.nozzles ? 'USB stick' : 'memory card'} in ${p.name}. It can't take a file over the network without one, so put one in first.`),
     bedBox, h('div', { class: 'pair' }, field('When', when), atField), laterNote, sendNote, nozzleNote,
     warn,
@@ -115,8 +121,8 @@ export function startDialog(j) {
     if (d.get('bed') && !only()) confirm.add('bed');
     const mapping = {};
     for (const f of pl?.filaments || []) if (d.get(`f${f.id}`)) mapping[f.id] = +d.get(`f${f.id}`);
-    const set = later() ? new Date(d.get('at')).getTime() : 0;
-    try { await api('POST', `/api/jobs/${j.id}/${set ? 'plan' : 'start'}`, { mapping, confirm: [...confirm], ...(set && { at: set }), ...(only() && { sendOnly: true }) }); if (set) toast(`Set to start ${new Date(set).toLocaleString([], { weekday: 'long', hour: 'numeric', minute: '2-digit' })}`); }
+    const set = later() ? new Date(d.get('at')).getTime() : 0, options = m.bambu ? { level: !!d.get('level'), timelapse: !!d.get('timelapse'), flow: !!d.get('flow') } : undefined;
+    try { await api('POST', `/api/jobs/${j.id}/${set ? 'plan' : 'start'}`, { mapping, confirm: [...confirm], options, ...(set && { at: set }), ...(only() && { sendOnly: true }) }); if (set) toast(`Set to start ${new Date(set).toLocaleString([], { weekday: 'long', hour: 'numeric', minute: '2-digit' })}`); }
     catch (e) {
       if (!e.confirm || e.confirm === 'bed') throw e;
       confirm.add(e.confirm); // pressing the button again accepts exactly this warning

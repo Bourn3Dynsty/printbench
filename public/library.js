@@ -11,7 +11,7 @@ import { partDialog } from './projects.js';
 import { modelCard } from './programs.js';
 import { finderPage } from './finder.js';
 import { offerButton } from './friendlinks.js';
-import { sliceStrip } from './slicer.js';
+import { sliceStrip, printSheet } from './slicer.js';
 
 export const find = (label, value, oninput) => h('div', { class: 'find' }, icon('search'), h('input', { type: 'search', 'aria-label': label, placeholder: label, value, oninput: e => oninput(e.target.value), autocomplete: 'off' }));
 const has = (text, q) => q.toLowerCase().split(/\s+/).filter(Boolean).every(w => text.toLowerCase().includes(w));
@@ -31,7 +31,7 @@ function fileCard(f) {
   return h('article', { class: 'card file' }, h('span', { class: 'kind' }, /\.3mf$/i.test(f.name) ? '3MF' : 'G-code'), thumb(f.id, p.index, p.thumb), h('section', { class: 'stack' }, h('h3', null, f.name, f.offer ? h('span', { class: 'tag' }, 'On the menu') : ''),
     h('p', { class: 'dim small' }, [f.meta.printerModel || f.meta.machine || 'Printer not stated', f.meta.slicer, f.meta.plates.length > 1 ? `${f.meta.plates.length} plates` : [p.seconds && time(p.seconds), p.grams && grams(p.grams)].filter(Boolean).join(', '), fileCost(f)].filter(Boolean).join(' · ')),
     h('div', { class: 'row between' }, h('div', null, p.filaments.map(x => h('span', { class: 'chip' }, h('span', { class: 'dot', color: x.color }), x.type || 'Filament'))), f.folder && files.folder === null && h('span', { class: 'dim small clip' }, f.folder)),
-    h('div', { class: 'row' }, h('button', { class: 'primary grow', onclick: () => queueDialog(f) }, asks() ? 'Ask for a print' : 'Add to queue'), iconButton('layers', `Look inside ${f.name}`, () => lookDialog(f), { small: true }), !asks() && iconButton('more', `More for ${f.name}`, () => moreDialog(f), { small: true }))));
+    h('div', { class: 'row' }, asks() ? h('button', { class: 'primary grow', onclick: () => queueDialog(f) }, 'Ask for a print') : [h('button', { class: 'primary grow', onclick: () => printSheet(f) }, icon('play'), 'Print'), h('button', { class: 'grow', onclick: () => queueDialog(f) }, 'Queue')], iconButton('layers', `Look inside ${f.name}`, () => lookDialog(f), { small: true }), !asks() && iconButton('more', `More for ${f.name}`, () => moreDialog(f), { small: true }))));
 }
 /** A file with several plates asks which one first. */
 const lookDialog = f => (f.meta.plates.length === 1 ? layerDialog(f, f.meta.plates[0].index) : show(`Which plate of ${f.name}?`, h('div', { class: 'stack' }, f.meta.plates.map(p => h('button', { class: 'line', onclick: () => layerDialog(f, p.index) }, h('span', null, `Plate ${p.index}`), h('span', { class: 'dim small' }, p.seconds && time(p.seconds))))), h('button', { onclick: () => dialog.close() }, 'Cancel')));

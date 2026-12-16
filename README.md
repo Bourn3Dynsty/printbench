@@ -6,6 +6,12 @@ The setup it is made for: **the server** runs Print Bench day and night and look
 
 **Only partly tested on real printers.** Status, filament, hotends, cameras and saving a small test file were checked on a real H2C or H3C, and a phone alert was sent through a real push service. Starting prints, controls, drying and firmware updates have only been tested against simulated printers, and so has everything on the X1C and U1. Follow "First print" below and stay next to the printer.
 
+## Print from your phone, like Bambu Handy
+
+- **One tap:** every sliced file has a **Print** button. It picks the printer the file was sliced for (or asks, if you have several), then opens the print sheet: filament for each AMS slot, **bed leveling**, **timelapse** and **flow dynamics calibration** switches, and the live camera to check the bed.
+- **Models:** slicing a model has *Print when it is sliced* switched on, so the print sheet opens as soon as the slicer is done.
+- **MakerWorld print profiles:** in Files, Find models, open a model and press **Print** next to a print profile made for your printer. Print Bench fetches it with your Bambu Lab sign-in (Settings, Bambu Lab account), the way Bambu Handy does, saves it under Files in the folder MakerWorld, and opens the print sheet. A profile that is not sliced yet goes through the slicer first. Your password goes to Bambu Lab once and is never kept; only the sign-in Bambu Lab returns is kept, in the data folder.
+
 ## Run it on a home server with Docker
 
 You need Docker with the Compose plugin and git on a machine on the same network as the printers. Get the code onto it with git (or copy this folder, leaving out `node_modules` and `data`):

@@ -1,6 +1,7 @@
 // MakerWorld inside Print Bench: look through it, read about a model, then fetch the file on their site with your own sign-in.
 import { h, api, show, dialog, select } from './ui.js';
 import { app, time, grams, icon } from './common.js';
+import { printProfile } from './bambu.js';
 
 const short = n => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e4 ? `${Math.round(n / 1e3)}k` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}k` : String(n));
 const state = { q: '', order: '', page: 0, models: [], more: false, error: '', run: 0, busy: false };
@@ -43,8 +44,9 @@ function modelDialog(m) {
     box.replaceChildren(...[big, d.pictures.length > 1 && h('div', { class: 'strip' }, d.pictures.map((u, i) => h('button', { 'aria-label': `Picture ${i + 1}`, onclick: () => { big.src = u; } }, h('img', { src: u.replace('w_900', 'w_200'), alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' })))),
       h('p', { class: 'dim small' }, [d.by && `By ${d.by}`, `${short(d.likes)} likes`, `${short(d.downloads)} downloads`, d.license].filter(Boolean).join(' · ')),
       d.text && h('details', { open: d.text.length < 300 }, h('summary', null, 'Description'), h('p', { class: 'small words' }, d.text)),
-      list.length > 0 && h('section', { class: 'stack' }, h('h3', null, 'Ready-made print settings'), h('ul', { class: 'tapes' }, list.slice(0, 8).map(x => h('li', null, h('p', null, x.title || 'Print settings'),
-        h('p', { class: 'dim small' }, [x.seconds && time(x.seconds), x.grams && grams(x.grams), x.plates > 1 && `${x.plates} plates`, x.ams && 'needs an AMS', mine(x).length ? `for your ${mine(x).join(' and ')}` : x.printers.length > 0 && `for ${x.printers.slice(0, 3).join(', ')}`].filter(Boolean).join(' · ')))))),
-      h('p', { class: 'note' }, icon('download'), 'MakerWorld asks you to sign in to download. Download the 3MF or STL there, then choose Add files here, or let your downloads come in by themselves (at the bottom of Find models).')].filter(Boolean));
+      list.length > 0 && h('section', { class: 'stack' }, h('h3', null, 'Ready-made print settings'), h('ul', { class: 'tapes' }, list.slice(0, 8).map(x => h('li', { class: 'row' }, h('div', { class: 'grow' }, h('p', null, x.title || 'Print settings'),
+        h('p', { class: 'dim small' }, [x.seconds && time(x.seconds), x.grams && grams(x.grams), x.plates > 1 && `${x.plates} plates`, x.ams && 'needs an AMS', mine(x).length ? `for your ${mine(x).join(' and ')}` : x.printers.length > 0 && `for ${x.printers.slice(0, 3).join(', ')}`].filter(Boolean).join(' · '))),
+        x.id > 0 && ['owner', 'operator'].includes(app.me.role) && h('button', { class: mine(x).length ? 'primary' : '', 'aria-label': `Print ${x.title || 'this profile'}`, onclick: () => printProfile(x, d.title) }, icon('play'), 'Print'))))),
+      h('p', { class: 'note' }, icon('download'), 'Print uses your Bambu Lab sign-in (under Settings) to fetch the profile, as Bambu Handy does. Without it, download the file on MakerWorld and choose Add files here.')].filter(Boolean));
   }, e => box.replaceChildren(h('p', { class: 'note' }, e.message)));
 }

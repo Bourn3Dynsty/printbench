@@ -1,6 +1,7 @@
 // Slicing a small model from a page or a phone: pick a printer, a quality and a spool, then print the result.
 import { h, api, open, show, dialog, field, select, toast } from './ui.js';
-import { app, time, grams, icon, iconButton, thumb, isFree } from './common.js';
+import { app, time, grams, icon, iconButton, thumb, isFree, stateOf } from './common.js';
+import { fitting } from './queue.js';
 import { startDialog, queueDialog } from './jobs.js';
 import { layerDialog } from './viewer.js';
 import { pickFilament } from './match.js';
@@ -53,14 +54,15 @@ export async function sliceDialog(s, printerId) {
     h('details', { class: 'stack' }, h('summary', null, 'More'), h('div', { class: 'pair' }, field('Walls', num('walls', was.walls ?? 2, 1, 10)), field('Brim', select('brim', [['auto', 'When needed'], ['none', 'None'], ['wide', 'Always']], 'auto'))),
       field('Build plate', select('bed', [['Textured PEI Plate', 'Textured PEI'], ['High Temp Plate', 'Smooth PEI or high temperature'], ['Cool Plate', 'Cool plate'], ['Engineering Plate', 'Engineering plate']], was.bed || 'Textured PEI Plate'), 'It sets the bed temperature, so pick the one that is on the printer.'),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'turn' }), h('span', null, 'Turn the model so it needs the least support'))),
+    h('label', { class: 'switch' }, h('input', { type: 'checkbox', name: 'go', checked: was.go !== false }), h('span', { class: 'grow' }, 'Print when it is sliced', h('small', { class: 'dim' }, 'Opens the print sheet as soon as the file is ready.'))),
     by,
   ], 'Slice', async d => {
     const p = printer(), slots = p.status.slots || [];
     const filaments = parts.map((c, i) => { const x = d.get(`slot${i}`) === '' ? null : slots.find(y => String(y.id) === d.get(`slot${i}`)); return { name: d.get(`kind${i}`), color: x?.color || c.color || '#808080', ...(x && { slot: x.id }) }; });
     const b = { printerId: p.id, nozzle: d.get('nozzle'), quality: d.get('quality'), support: d.get('support'), infill: +d.get('infill'), copies: +d.get('copies'), scale: +d.get('scale'), walls: +d.get('walls'), brim: d.get('brim'), bed: d.get('bed'), turn: !!d.get('turn'), plate: +(d.get('plate') || 1), filaments };
     const { id } = await api('POST', `/api/shapes/${s.id}/slice`, b);
-    remember('last', { printerId: p.id, quality: b.quality, infill: b.infill, walls: b.walls, bed: b.bed });
-    setTimeout(() => waitDialog(id, s.name)); // once this dialog has closed
+    remember('last', { printerId: p.id, quality: b.quality, infill: b.infill, walls: b.walls, bed: b.bed, go: !!d.get('go') });
+    setTimeout(() => waitDialog(id, s.name, !!d.get('go'))); // once this dialog has closed
   });
   where.addEventListener('change', () => { const n = sizeOf(printer()); if (![...nozzle.options].some(o => o.value === n)) nozzle.append(h('option', { value: n }, `${n} mm`)); nozzle.value = n; load(); });
   nozzle.addEventListener('change', load);
@@ -68,7 +70,7 @@ export async function sliceDialog(s, printerId) {
 }
 
 /** Waits for the result, shows it, and offers to print it. Closing it doesn't stop the slicing. */
-export function waitDialog(id, name) {
+export function waitDialog(id, name, go = false) {
   const box = h('div', { class: 'stack' }), job = () => app.data.slices.find(x => x.id === id), p = () => app.data.printers.find(x => x.id === job()?.printerId);
   show('Slicing', box, h('button', { onclick: () => dialog.close() }, 'Close'));
   const end = dialog.querySelector('.row.end'), title = dialog.querySelector('h2');
@@ -82,6 +84,7 @@ export function waitDialog(id, name) {
     clearInterval(look);
     if (!f) { title.textContent = 'That did not work'; box.replaceChildren(h('p', { class: 'note', role: 'status' }, j?.error || 'The slicing was lost. Try again.')); return; }
     const pl = f.meta.plates[0], pr = p();
+    if (go && pr) return printNow(f, pl.index, pr); // straight on to the print sheet, as asked
     title.textContent = 'Ready to print';
     box.replaceChildren(h('div', { class: 'now' }, thumb(f.id, pl.index, pl.thumb), h('div', null, h('h3', null, f.name), h('p', { class: 'dim num', role: 'status' }, [pl.seconds && `about ${time(pl.seconds)}`, pl.grams && grams(pl.grams)].filter(Boolean).join(', ')))),
       h('p', { class: 'dim small' }, 'Look at the layers before the first print of a model, and stay with the printer for the first layer.'), h('div', null, h('button', { onclick: () => layerDialog(f, pl.index) }, h('span', { class: 'row' }, icon('layers'), 'See the layers'))));
@@ -89,7 +92,20 @@ export function waitDialog(id, name) {
     if (pr) end.append(h('button', { class: 'primary', onclick: () => printNow(f, pl.index, pr) }, `Print on ${pr.name}`));
   }, 400);
 }
-async function printNow(f, plate, p) {
+/** Print a sliced file in one go: the printers it was sliced for, and on choosing one, the print sheet. */
+export function printSheet(f) {
+  const fit = fitting(f), plates = f.meta.plates;
+  if (!fit.length) return toast(`${f.name} was sliced for ${f.meta.printerModel || 'another printer'}. Slice the model again for one of yours.`);
+  const ready = [...fit].sort((a, b) => isFree(b.status) - isFree(a.status) || b.status.online - a.status.online);
+  if (ready.length === 1 && plates.length === 1 && isFree(ready[0].status)) return printNow(f, plates[0].index, ready[0]);
+  let plate = plates[0].index;
+  const pick = plates.length > 1 && h('select', { 'aria-label': 'Plate', onchange: e => { plate = +e.target.value; } }, plates.map(x => h('option', { value: x.index }, [`Plate ${x.index}`, x.seconds && time(x.seconds), x.grams && grams(x.grams)].filter(Boolean).join(', '))));
+  show(`Print ${f.name}`, h('div', { class: 'stack picks' }, pick && h('label', { class: 'field' }, 'Plate', pick), h('p', { class: 'dim small' }, 'Choose a printer.'),
+    ready.map(p => h('button', { class: 'line pp', disabled: !p.status.online, onclick: () => printNow(f, plate, p) }, h('span', { class: 'row between' },
+      h('span', { class: 'stack' }, h('b', null, p.name), h('small', { class: 'dim' }, app.data.models[p.model].name)), stateOf(p))))),
+  h('button', { onclick: () => dialog.close() }, 'Cancel'));
+}
+export async function printNow(f, plate, p) {
   try {
     const had = new Set(app.data.jobs.map(j => j.id));
     await api('POST', '/api/jobs', { fileId: f.id, printerId: p.id, plate, copies: 1, note: '' });

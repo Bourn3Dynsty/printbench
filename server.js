@@ -18,6 +18,7 @@ import { linkSidecar } from './lib/sidecar.js';
 import { Meanings } from './lib/meanings.js';
 import { Firmware } from './lib/firmware.js';
 import { MakerWorld } from './lib/makerworld.js';
+import { BambuCloud } from './lib/bambucloud.js';
 import { Stores, orderPlan } from './lib/stores.js';
 import { downloadsFolder } from './lib/downloads.js';
 import { Push } from './lib/alerts.js';
@@ -49,7 +50,7 @@ const deviceName = ua => {
  *  - web:    for a home server or Docker. Open to the network, so everything needs a sign-in,
  *            and a signed-in device can change setup.
  */
-export function createApp(manager, { remotePort = 8486, tailscale = new Tailscale(remotePort), autostart = new Autostart(ROOT), launcher = new Launcher(), makerworld = new MakerWorld(), stores = new Stores(), deliver, post, form, restart = () => {} } = {}) {
+export function createApp(manager, { remotePort = 8486, tailscale = new Tailscale(remotePort), autostart = new Autostart(ROOT), launcher = new Launcher(), makerworld = new MakerWorld(), cloud = new BambuCloud({ dir: manager.dir }), stores = new Stores(), deliver, post, form, restart = () => {} } = {}) {
   const misses = new Map(); // wrong friend links, by address
   const STATIC = new Map(fs.readdirSync(path.join(ROOT, 'public')).map(f => {
     const body = fs.readFileSync(path.join(ROOT, 'public', f)), type = TYPES[path.extname(f)] || 'application/octet-stream';
@@ -275,6 +276,8 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
     if (at('GET', '/api/shop')) return json(res, 200, await stores.search({ ...Object.fromEntries(url.searchParams), region: manager.prefs.region }));
     if (at('GET', '/api/shop/item')) return json(res, 200, await stores.item({ ...Object.fromEntries(url.searchParams), region: manager.prefs.region }));
     if (at('GET', '/api/makerworld')) return json(res, 200, await makerworld.search(Object.fromEntries(url.searchParams)));
+    // Your Bambu Lab account, only for MakerWorld downloads. Signing in and out is for the owner.
+    if (at('GET', '/api/bambu')) return json(res, 200, cloud.view());
     if (is('GET', 'makerworld')) return json(res, 200, await makerworld.model(id));
     if (is('GET', 'printers', 'activity')) return json(res, 200, { rows: manager.recentActivity(id) });
     if (is('GET', 'printers', 'temps')) return json(res, 200, { rows: manager.recentTemps(id) });
@@ -369,6 +372,7 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
     if (is('DELETE', 'care')) { manager.deleteCare(id); return ok(); }
     if (is('DELETE', 'hooks')) { onlyHere(); hooks.remove(id); return ok(); }
     if (is('DELETE', 'spools')) { manager.deleteSpool(id); return ok(); }
+    if (at('DELETE', '/api/bambu')) { onlyHere(); cloud.signOut(); return ok(); }
     if (is('DELETE', 'sessions')) { onlyHere(); access.signOut(id); dropClients(s => s === id); return ok(); }
     if (method === 'POST') {
       const b = await readJson(req);
@@ -454,6 +458,14 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
       if (at('POST', '/api/ai/look')) { manager.scout.look(manager.dealTargets()).catch(e => console.error(`Amazon prices: ${e.message}`)); return ok(); }
       if (at('POST', '/api/goods/refresh')) { manager.catalog.again(); return ok(); }
       if (at('POST', '/api/goods/watch')) { manager.catalog.watch(b.shop, b.sku, b.on !== false); return ok(); }
+      if (at('POST', '/api/bambu/signin')) { onlyHere(); return json(res, 200, await cloud.signIn(b)); }
+      if (at('POST', '/api/bambu/code')) { onlyHere(); return json(res, 200, await cloud.sendCode(b.account)); }
+      if (at('POST', '/api/makerworld/get')) {
+        if (asks) throw new UserError('Ask someone who runs the printers to print it.', { status: 403 });
+        fs.mkdirSync(path.join(manager.dir, 'files'), { recursive: true });
+        const tmp = path.join(manager.dir, 'files', `upload-makerworld-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+        try { const name = await cloud.download(Number(b.instance), tmp); return json(res, 200, await manager.addAny(tmp, name, 'MakerWorld')); } finally { fs.rmSync(tmp, { force: true }); }
+      }
       if (at('POST', '/api/goods/best')) return json(res, 200, manager.wantBest(b.text, b.count));
       if (at('POST', '/api/goods/want')) { manager.wantGoods(b.shop, b.sku, b.count); return ok(); }
       if (at('POST', '/api/goods/amazon')) return json(res, 200, { sku: manager.catalog.keepAmazon(b) });
