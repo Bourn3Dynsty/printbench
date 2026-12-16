@@ -281,6 +281,7 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
     if (at('GET', '/api/goods')) return json(res, 200, manager.catalog.search(Object.fromEntries(url.searchParams)));
     if (is('GET', 'jobs', 'advice')) return json(res, 200, { advice: manager.adviceOf(id) });
     if (at('GET', '/api/deals')) return json(res, 200, manager.dealsView());
+    if (at('GET', '/api/goods/twins')) return json(res, 200, { twins: manager.amazonTwins(url.searchParams.get('shop'), url.searchParams.get('sku')) });
     if (at('GET', '/api/goods/item')) return json(res, 200, manager.catalog.item(url.searchParams.get('shop'), url.searchParams.get('handle')));
     if (at('GET', '/api/shop')) return json(res, 200, await stores.search({ ...Object.fromEntries(url.searchParams), region: manager.prefs.region }));
     if (at('GET', '/api/shop/item')) return json(res, 200, await stores.item({ ...Object.fromEntries(url.searchParams), region: manager.prefs.region }));
@@ -483,7 +484,13 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
       }
       if (at('POST', '/api/goods/best')) return json(res, 200, manager.wantBest(b.text, b.count));
       if (at('POST', '/api/goods/want')) { manager.wantGoods(b.shop, b.sku, b.count); return ok(); }
-      if (at('POST', '/api/goods/amazon')) return json(res, 200, { sku: manager.catalog.keepAmazon(b) });
+      if (at('POST', '/api/goods/amazon')) {
+        // A share link from the Amazon app (a.co, amzn.to) is followed to the product, so its number is known and it fills the Amazon cart.
+        if (typeof b.link === 'string') { const m = /https?:\/\/\S+/i.exec(b.link); if (m) b.link = await openShortLink(m[0]); }
+        const sku = manager.catalog.keepAmazon(b), want = Math.round(Number(b.want)) || 0;
+        if (want > 0) manager.wantGoods('amazon', sku, Math.min(99, want));
+        return json(res, 200, { sku });
+      }
       if (at('POST', '/api/goods/amazon/drop')) { manager.catalog.dropAmazon(b.sku); return ok(); }
       if (is('POST', 'spools', 'again')) return json(res, 200, manager.wantSpool(id));
       if (is('POST', 'spools', 'place')) { manager.placeSpool(id, b); return ok(); }

@@ -58,10 +58,10 @@ function itemDialog(x) {
   api('GET', `/api/goods/item?${new URLSearchParams({ shop: x.shop, handle: x.handle })}`).then(r => {
     const words = state.q.toLowerCase().split(/\s+/).filter(Boolean), colors = [...Map.groupBy(r.variants, v => v.color)], hits = c => words.filter(w => c[0].toLowerCase().includes(w)).length, can = c => c[1].some(v => v.available);
     let color = [...colors].sort((a, b) => can(b) - can(a) || hits(b) - hits(a))[0], chosen;
-    const big = h('img', { class: 'worldpic short', alt: r.name, referrerpolicy: 'no-referrer' }), sizes = h('div', { class: 'stack' }), facts = h('div', { class: 'stack' }), count = h('input', { type: 'number', min: '1', max: '99', value: '1', inputmode: 'numeric' });
+    const big = h('img', { class: 'worldpic short', alt: r.name, referrerpolicy: 'no-referrer' }), sizes = h('div', { class: 'stack' }), facts = h('div', { class: 'stack' }), onAmazon = h('div', { class: 'stack amazon-too' }), count = h('input', { type: 'number', min: '1', max: '99', value: '1', inputmode: 'numeric' });
     const sizeName = v => [v.size > 0 && weight(v.size), v.form === 'refill' ? 'refill, no spool' : v.form === 'spool' && x.shop !== 'amazon' && 'with spool', v.note].filter(Boolean).join(', ') || v.color || 'One size';
     const pick = v => {
-      chosen = v; big.hidden = !v.picture; if (v.picture) big.src = small(v.picture, 800); see.href = v.link; put.disabled = false;
+      chosen = v; if (x.shop !== 'amazon') amazonToo(v, r, onAmazon, count); big.hidden = !v.picture; if (v.picture) big.src = small(v.picture, 800); see.href = v.link; put.disabled = false;
       facts.replaceChildren(...[h('div', { class: 'pair' }, field('How many', count), h('div', { class: 'field' }, 'Price each', h('p', { class: 'cost' }, h('b', { class: 'num' }, paid(v.price, v.currency) || 'On its page'), v.full > v.price && h('s', { class: 'dim small' }, ` ${paid(v.full, v.currency)}`), v.size > 0 && v.size !== 1000 && v.price > 0 && h('span', { class: 'dim small' }, ` ${paid(v.price / v.size * 1000, v.currency)} per kg`)))),
         !v.available && h('p', { class: 'note' }, 'Sold out right now. You can still put it on the list.'),
         h('p', { class: 'dim small' }, [v.before > 0 && v.before !== v.price && `It was ${paid(v.before, v.currency)} before`, v.low < v.price && `${paid(v.low, v.currency)} was the lowest in 90 days`, v.since && `Prices kept since ${new Date(v.since).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })}`].filter(Boolean).join('. ')),
@@ -75,19 +75,38 @@ function itemDialog(x) {
     };
     const names = h('p', null, h('b', null, color[0])), swatches = h('div', { class: 'swatches', role: 'group', 'aria-label': 'Color' }, colors.map(c => h('button', { class: can(c) ? '' : 'sold', title: can(c) ? c[0] : `${c[0]}, sold out`, 'aria-label': c[0] || r.name, 'aria-pressed': c === color ? 'true' : 'false', color: c[1][0].hex || '#8E9089', onclick: e => { color = c; names.firstChild.textContent = c[0]; swatches.querySelector('[aria-pressed=true]')?.setAttribute('aria-pressed', 'false'); e.currentTarget.setAttribute('aria-pressed', 'true'); paint(); } }, !c[1][0].hex && '?')));
     put.onclick = act(async () => { await api('POST', '/api/goods/want', { shop: chosen.shop, sku: chosen.sku, count: +count.value }); dialog.close(); toast('On the shopping list.'); });
-    body.replaceChildren(...[big, colors.length > 1 && names, colors.length > 1 && swatches, sizes, facts].filter(Boolean)); paint();
+    body.replaceChildren(...[big, colors.length > 1 && names, colors.length > 1 && swatches, sizes, facts, x.shop !== 'amazon' && onAmazon].filter(Boolean)); paint();
     if (hooks.look) put.disabled = true;
   }, e => body.replaceChildren(h('p', { class: 'note' }, e.message)));
 }
 
+/** The same filament on Amazon: what you saved there before, or a way to find it and keep it. */
+function amazonToo(v, r, box, count) {
+  const brand = x => (x.shop === 'polymaker' ? 'Polymaker' : x.shop === 'bambu' ? 'Bambu Lab' : '');
+  // "Panchroma Matte PLA" in "Matte Charcoal Black": the color without the words the name already has.
+  const said = new Set(r.name.toLowerCase().split(/\s+/)), hue = String(v.color || '').split(/\s+/).filter(w => !said.has(w.toLowerCase())).join(' ');
+  const from = () => ({ name: [r.name, hue].filter(Boolean).join(' '), brand: brand(v), material: v.material || r.material, color: v.color, hex: v.hex, size: v.size, count: +count.value || 1, search: [brand(v), r.name.replace(/^(Polymaker|Bambu Lab)\s+/i, ''), hue, v.size >= 1000 ? `${v.size / 1000}kg` : v.size && `${v.size}g`].filter(Boolean).join(' ') });
+  box.replaceChildren(h('h3', null, 'On Amazon'), h('p', { class: 'dim small' }, 'Looking…'));
+  api('GET', `/api/goods/twins?${new URLSearchParams({ shop: v.shop, sku: v.sku })}`).then(({ twins }) => {
+    if (!box.isConnected) return;
+    box.replaceChildren(h('h3', null, 'On Amazon'), ...(twins.length ? twins.map(t => h('div', { class: 'row between' }, h('span', { class: 'grow small' }, t.name, h('br'), h('span', { class: 'dim' }, [t.price ? paid(t.price, t.currency) : 'No price saved', t.size && weight(t.size)].filter(Boolean).join(' · '))),
+      h('button', { class: 'small', onclick: act(async () => { await api('POST', '/api/goods/want', { shop: 'amazon', sku: t.sku, count: +count.value }); dialog.close(); toast('On the shopping list, from Amazon.'); }) }, 'Add from Amazon')))
+      : [h('p', { class: 'dim small' }, 'Rather buy this one on Amazon? Find it there and paste its link once. It is kept, so it goes straight into your Amazon cart from then on.')]),
+      h('div', { class: 'row' }, h('a', { class: 'button small', href: amazonSearch(from().search), ...away }, 'Find it on Amazon'), h('button', { class: twins.length ? 'small' : 'small primary', onclick: () => amazonDialog(undefined, from()) }, twins.length ? 'Paste another Amazon link' : 'Paste its Amazon link')));
+  }, () => box.replaceChildren());
+}
 /** Amazon has no list this app may read, so one product comes in with its link. */
-export function amazonDialog(v) {
-  const link = h('input', { name: 'link', type: 'text', inputmode: 'url', required: true, maxlength: '900', value: v?.link || '', placeholder: 'https://www.amazon.com/…/dp/…', readonly: !!v }), name = h('input', { name: 'name', required: true, maxlength: '120', value: v?.name || '', placeholder: 'Matte PLA, black' });
+export function amazonDialog(v, from) {
+  const p = v || from || {};
+  const link = h('input', { name: 'link', type: 'text', inputmode: 'url', required: true, maxlength: '900', value: v?.link || '', placeholder: 'https://www.amazon.com/…/dp/… or https://a.co/…', readonly: !!v }), name = h('input', { name: 'name', required: true, maxlength: '120', value: p.name || '', placeholder: 'Matte PLA, black' });
   link.addEventListener('input', () => { const m = /\/([^/]{6,})\/dp\//.exec(link.value); if (m && !name.value) try { name.value = decodeURIComponent(m[1]).replace(/-/g, ' ').slice(0, 120); } catch { /* left for the person */ } });
-  open(v ? 'Edit this product' : 'Save a product from Amazon', [!v && h('p', { class: 'dim small' }, 'Open the product on Amazon and copy its link. Print Bench can\'t read Amazon\'s prices, so you type the price yourself, or let the AI look them up under Deals.'),
-    field('Link', link), field('Name', name), h('div', { class: 'pair' }, field('Brand', h('input', { name: 'brand', maxlength: '40', value: v?.note || '', placeholder: 'Optional' })), field('Price', h('input', { name: 'price', type: 'number', min: '0', max: '99999', step: 'any', inputmode: 'decimal', value: v?.price ? String(v.price) : '', placeholder: 'Optional' }))),
+  const intro = from ? h('p', { class: 'dim small' }, 'Find it on Amazon, copy the product\'s link (Share, then Copy link, works in the Amazon app too) and paste it here. Print Bench keeps it, so next time this filament is ready to order on Amazon straight away. ', h('a', { href: amazonSearch(from.search), ...away }, 'Find it on Amazon'))
+    : !v && h('p', { class: 'dim small' }, 'Open the product on Amazon and copy its link. Print Bench can\'t read Amazon\'s prices, so you type the price yourself, or let the AI look them up under Deals.');
+  open(v ? 'Edit this product' : from ? `${from.name} on Amazon` : 'Save a product from Amazon', [intro,
+    field('Link', link), field('Name', name), h('div', { class: 'pair' }, field('Brand', h('input', { name: 'brand', maxlength: '40', value: v?.note || from?.brand || '', placeholder: 'Optional' })), field('Price', h('input', { name: 'price', type: 'number', min: '0', max: '99999', step: 'any', inputmode: 'decimal', value: v?.price ? String(v.price) : '', placeholder: 'Optional' }))),
     field('What it is', select('kind', [['filament', 'Filament'], ['gear', 'Something else']], v?.kind || 'filament')),
-    h('div', { class: 'pair' }, field('Material', h('input', { name: 'material', maxlength: '20', value: v?.material || '', placeholder: 'PLA' })), field('On the spool (g)', h('input', { name: 'size', type: 'number', min: '1', max: '20000', value: String(v?.size || 1000), inputmode: 'numeric' }))),
-    h('div', { class: 'pair' }, field('Color name', h('input', { name: 'color', maxlength: '60', value: v?.color || '', placeholder: 'Black' })), field('Color', h('input', { name: 'hex', type: 'color', value: (v?.hex || '#222222').toLowerCase() })))],
-  'Save', async d => { const b = Object.fromEntries(d); await api('POST', '/api/goods/amazon', { ...b, price: +b.price || 0, size: +b.size || 1000 }); Object.assign(state, { shop: 'amazon', family: '', q: '', kind: b.kind === 'gear' ? 'gear' : 'filament' }); state.loaded = 0; app.render(true); });
+    h('div', { class: 'pair' }, field('Material', h('input', { name: 'material', maxlength: '20', value: p.material || '', placeholder: 'PLA' })), field('On the spool (g)', h('input', { name: 'size', type: 'number', min: '1', max: '20000', value: String(p.size || 1000), inputmode: 'numeric' }))),
+    from && field('Put on the shopping list', h('input', { name: 'want', type: 'number', min: '0', max: '99', value: String(from.count || 1), inputmode: 'numeric' })),
+    h('div', { class: 'pair' }, field('Color name', h('input', { name: 'color', maxlength: '60', value: p.color || '', placeholder: 'Black' })), field('Color', h('input', { name: 'hex', type: 'color', value: (p.hex || '#222222').toLowerCase() })))],
+  from ? 'Save and add' : 'Save', async d => { const b = Object.fromEntries(d); await api('POST', '/api/goods/amazon', { ...b, price: +b.price || 0, size: +b.size || 1000, want: +b.want || 0 }); if (+b.want) toast('On the shopping list, from Amazon.'); if (from) { state.loaded = 0; app.render(true); return; } Object.assign(state, { shop: 'amazon', family: '', q: '', kind: b.kind === 'gear' ? 'gear' : 'filament' }); state.loaded = 0; app.render(true); });
 }

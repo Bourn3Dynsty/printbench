@@ -23,7 +23,7 @@ const partWant = s => ({ kind: 'part', name: s.name, detail: s.note, link: /^htt
 export const buyAgain = (kind, s) => act(async () => {
   if (kind !== 'spool') return add(partWant(s));
   const r = await api('POST', `/api/spools/${s.id}/again`, {});
-  toast(r.exact ? `${r.name} is on the shopping list.` : 'On the shopping list. Pick the exact one under Filament for its price and link.');
+  toast(r.exact ? `${r.name} is on the shopping list${r.store ? `, from ${r.store}` : ''}.` : 'On the shopping list. Pick the exact one under Filament for its price and link.');
 });
 function find(words) { lookFor(words); app.render(true); document.querySelector('#goods')?.scrollIntoView({ block: 'start' }); }
 export function partsButton(p, task) {

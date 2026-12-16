@@ -164,3 +164,20 @@ test('the best price for a filament goes on the list, and what was ordered adds 
   const sp = m.spendView();
   assert.equal(sp.month, 37.98); assert.equal(sp.year, 37.98); assert.equal(sp.monthKg, 2); assert.equal(sp.filament, 37.98); assert.equal(sp.currency, 'USD');
 });
+
+test('a Polymaker filament can be ordered on Amazon instead, and Buy again goes there once it is saved', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-twin-')), m = new Manager({ dataDir: dir });
+  t.after(() => { m.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  m.db.run("INSERT INTO goods (shop, sku, handle, name, kind, material, family, color, hex, size, form, note, price, full, currency, available, picture, link, seen, gone) VALUES ('polymaker', '4001', 'polyterra', 'PolyTerra PLA', 'filament', 'PLA', 'PLA', 'Charcoal Black', '#222222', 1000, 'spool', '', 24.99, 24.99, 'USD', 1, '', 'https://shop.polymaker.com/products/polyterra?variant=4001', 1, 0)");
+  assert.deepEqual(m.amazonTwins('polymaker', '4001'), [], 'nothing saved from Amazon yet');
+  m.catalog.keepAmazon({ link: 'https://www.amazon.com/Polymaker-PolyTerra-Charcoal/dp/B0TERRA001/ref=x', name: 'Polymaker PolyTerra PLA Filament 1.75mm Charcoal Black 1kg', brand: 'Polymaker', color: 'Charcoal Black', material: 'PLA', size: 1000, price: 19.99 });
+  m.catalog.keepAmazon({ link: 'https://www.amazon.com/dp/B0OTHER001', name: 'Generic PLA Charcoal Black', brand: 'Other', color: 'Charcoal Black', material: 'PLA', size: 1000, price: 12 });
+  m.catalog.keepAmazon({ link: 'https://www.amazon.com/dp/B0TERRA002', name: 'Polymaker PolyTerra PLA Cotton White', brand: 'Polymaker', color: 'Cotton White', material: 'PLA', size: 1000, price: 19.99 });
+  assert.deepEqual(m.amazonTwins('polymaker', '4001').map(x => x.sku), ['B0TERRA001'], 'same maker and color only');
+  // Buy again on a PolyTerra spool now goes to Amazon, and ordering fills the Amazon cart.
+  m.db.run("INSERT INTO spools (name, brand, material, color, total, remaining) VALUES ('PolyTerra PLA Charcoal Black', 'Polymaker', 'PLA', '#222222', 1000, 50)");
+  const r = m.wantSpool(m.db.get('SELECT id FROM spools').id);
+  assert.equal(r.store, 'Amazon');
+  const w = m.wantList().find(x => x.state === 0);
+  assert.equal(w.shop, 'Amazon'); assert.match(w.link, /\/dp\/B0TERRA001$/);
+});

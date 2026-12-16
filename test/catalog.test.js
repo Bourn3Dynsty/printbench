@@ -65,7 +65,7 @@ test('the catalog in the database: reading, price changes, watching, and buying 
   // Buying again finds the exact color, and it arrives under the same name.
   m.saveSpool({ name: 'Bambu Lab PLA Basic Jade White', brand: 'Bambu Lab', material: 'PLA', color: '#FFFFFF', total: 1000, remaining: 90 }); m.saveSpool({ name: 'Mystery', brand: 'Polymaker', material: 'PLA', color: '#123456', total: 1000, remaining: 90 });
   const [low, odd] = m.snapshot().spools.sort((a, b) => a.id - b.id);
-  assert.deepEqual((await call(`/api/spools/${low.id}/again`, {})).body, { exact: true, name: 'PLA Basic Jade White (10100)' }); assert.equal((await call(`/api/spools/${odd.id}/again`, {})).body.exact, false);
+  assert.deepEqual((await call(`/api/spools/${low.id}/again`, {})).body, { exact: true, name: 'PLA Basic Jade White (10100)', store: 'Bambu Lab' }); assert.equal((await call(`/api/spools/${odd.id}/again`, {})).body.exact, false);
   const w = m.snapshot().wants.find(x => x.shop === 'Bambu Lab'); assert.deepEqual([w.price, w.link, w.spool.label], [17.99, 'https://us.store.bambulab.com/products/pla-basic-filament?id=41', low.name]);
   await call('/api/wants/ordered', { ids: [w.id] }); await call(`/api/wants/${w.id}/arrived`, {}); assert.equal(m.snapshot().spools.filter(s => s.name === low.name).length, 2);
   // The price and link always come from the list, never from the page.
