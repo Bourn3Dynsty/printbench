@@ -44,9 +44,10 @@ services:
         max-size: 5m
         max-file: "3"
 
-  # Optional: Bambu Studio and Snapmaker Orca on the server, so small models can be sliced while your PC is off.
-  # Start it with:  docker compose --profile slicer up -d --build
+  # Optional: Bambu Studio and Snapmaker Orca on the server, so models can be sliced from your phone while your PC is off.
+  # Start it with:  docker compose --profile slicer up -d --build   (and update with the same command from then on)
   # The first time it downloads about 330 MB from the makers of those slicers. Intel or AMD servers only.
+  # Slicing runs on the processor; a graphics card is not used for it. It is kept apart, so the app updates even if it can't build.
   slicer:
     build:
       context: .

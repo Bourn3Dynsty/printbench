@@ -125,3 +125,33 @@ test('AI help with a printer error: the facts around it, kept for a month, and s
   assert.deepEqual(kept.sources.map(s => s.title), ['Wiki'], 'only pages from the allowed sites');
   await assert.rejects(m.helpWithError(7, error, { again: true }), /just looked/);
 });
+
+test('print ideas from your colors and MakerWorld searches, with real models for each', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-ideas-')), seen = [], answers = [];
+  class APIError extends Error {}
+  class Anthropic { constructor(o) { this.o = o; this.beta = { messages: { create: async r => { seen.push(structuredClone(r)); return answers.shift(); } } }; } static APIError = APIError; static AuthenticationError = class extends APIError {}; static PermissionDeniedError = class extends APIError {}; static RateLimitError = class extends APIError {}; static BadRequestError = class extends APIError {}; }
+  const m = new Manager({ dataDir: dir, ai: { sdk: async () => ({ default: Anthropic }), env: {} } });
+  t.after(() => { m.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  m.saveSpool({ name: 'PolyTerra PLA Forest Green', brand: 'Polymaker', material: 'PLA', color: '#2E7D32', total: 1000, remaining: 700 });
+  m.saveSpool({ name: 'PLA Basic Jade White', brand: 'Bambu Lab', material: 'PLA', color: '#FFFFFF', total: 1000, remaining: 400 });
+  m.saveSpool({ name: 'Nearly gone', brand: 'x', material: 'PETG', color: '#FF0000', total: 1000, remaining: 10 });
+  m.noteSearch('Alex', 'search', 'planter'); m.noteSearch('Alex', 'search', 'planter'); m.noteSearch('Alex', 'model', 'Self-watering planter');
+  m.noteSearch('Sam', 'search', 'dice tower');
+  assert.equal(m.searchHistory('Alex').length, 2, 'the same search twice is kept once');
+  const facts = m.ideaFacts('Alex', { wish: 'for the garden' });
+  assert.match(facts, /PolyTerra PLA Forest Green \(PLA, #2E7D32, 700 g\)/); assert.doesNotMatch(facts, /Nearly gone/, 'spools that are nearly empty are left out');
+  assert.match(facts, /Searched MakerWorld for: planter/); assert.match(facts, /Models they opened: Self-watering planter/); assert.doesNotMatch(facts, /dice tower/, 'only this person');
+  assert.match(facts, /What they have in mind: for the garden/);
+  m.scout.setKey(`sk-ant-api03-${'x'.repeat(40)}`);
+  answers.push({ stop_reason: 'end_turn', usage: { input_tokens: 2000, output_tokens: 600 }, content: [{ type: 'text', text: JSON.stringify({ note: 'You like plants.', ideas: [
+    { title: 'Two-tone planter', why: 'Green and white.', colors: ['PolyTerra PLA Forest Green', 'pla basic jade white', 'Made up'], search: 'two color planter', printer: '' },
+    { title: 'Plant labels', why: 'Small.', colors: [], search: 'plant labels', printer: '' }] }) }] });
+  const makerworld = { search: async ({ q }) => { if (q === 'plant labels') throw new Error('down'); return { models: [1, 2, 3, 4, 5].map(id => ({ id, title: `${q} ${id}` })) }; } };
+  const out = await m.suggestPrints('Alex', { wish: 'for the garden' }, makerworld);
+  assert.equal(seen[0].output_config.format.type, 'json_schema'); assert.equal(seen[0].fallbacks, 'default');
+  assert.deepEqual(out.ideas[0].colors.map(c => c.name), ['PolyTerra PLA Forest Green', 'PLA Basic Jade White'], 'only colors they have');
+  assert.equal(out.ideas[0].models.length, 4); assert.deepEqual(out.ideas[1].models, []);
+  assert.equal(m.lastIdeas('Alex').ideas.length, 2);
+  await assert.rejects(m.suggestPrints('Alex', {}, makerworld), /just made/);
+  m.forgetSearches('Alex'); assert.equal(m.searchHistory('Alex').length, 0); assert.equal(m.lastIdeas('Alex'), null); assert.equal(m.searchHistory('Sam').length, 1);
+});

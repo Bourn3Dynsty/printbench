@@ -152,3 +152,93 @@ test('ordering: pasted Polymaker, Amazon and Bambu links each go the right way',
   assert.equal(plan[1].url, 'https://www.amazon.com/gp/aws/cart/add.html?ASIN.1=B07PGY2JP1&Quantity.1=3');
   assert.equal(plan[2].shop, 'Bambu Lab');
 });
+
+import { isPlateCheck } from '../lib/plates.js';
+test('other build plates: the camera check is switched off and skipped, the bed sensors never are', async () => {
+  const { Manager } = await import('../lib/manager.js'), fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-plate-')), m = new Manager({ dataDir: dir });
+  try {
+    assert.equal(isPlateCheck('The build plate localization marker was not detected. (0C00_0300_0002_000C)'), true);
+    assert.equal(isPlateCheck('Printer alert 0300_8011'), true);
+    assert.equal(isPlateCheck('The build plate is not placed properly. Please adjust it. (0300_0D00_0001_0007)'), false);
+    m.db.run("INSERT INTO printers (id, name, model, host) VALUES (3, 'H2C', 'h2c', '0.0.0.0'), (4, 'Garage', 'x1c', '0.0.0.0')");
+    const sent = []; let resumed = 0;
+    m.drivers.set(3, { send: async (t, b) => { sent.push([t, b]); }, clearError: async () => {}, resume: async () => { resumed++; }, close() {} });
+    await m.savePlate(3, true);
+    assert.deepEqual(sent[0], ['xcam', { command: 'xcam_control_set', module_name: 'buildplate_marker_detector', control: false, enable: false, print_halt: false }]);
+    const paused = { state: 'paused', jobName: 'Bracket', errors: ['The build plate localization marker was not detected. (0C00_0300_0002_000C)'] };
+    m.plateWatch(3, paused); m.plateWatch(3, paused); await new Promise(r => setTimeout(r, 20));
+    assert.equal(resumed, 1, 'once, not over and over');
+    m.plateWatch(4, paused); assert.equal(resumed, 1, 'a printer with Bambu plates is left alone');
+    await m.savePlate(3, false); m.plateCleared.clear(); m.plateWatch(3, paused); await new Promise(r => setTimeout(r, 20)); assert.equal(resumed, 1);
+    assert.throws(() => m.renamePrinter(3, ''), /Give it a name/);
+    assert.throws(() => m.renamePrinter(3, 'garage'), /already has that name/);
+    m.renamePrinter(3, '  Big   Bertha '); assert.equal(m.printer(3).name, 'Big Bertha');
+  } finally { m.drivers.delete(3); m.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+import { readModelLink, privateAddress, fetchModelFile, Printables } from '../lib/sites.js';
+test('model links from many sites: files are fetched safely, pages say where to go', async () => {
+  assert.deepEqual(readModelLink('look https://makerworld.com/en/models/1066263?from=x'), { kind: 'makerworld', id: 1066263, url: 'https://makerworld.com/en/models/1066263?from=x' });
+  assert.equal(readModelLink('https://www.printables.com/model/3161-3d-benchy').kind, 'printables');
+  assert.deepEqual(readModelLink('https://github.com/me/parts/blob/main/stl/clip.stl'), { kind: 'file', url: 'https://raw.githubusercontent.com/me/parts/main/stl/clip.stl', name: 'clip.stl' });
+  assert.match(readModelLink('https://www.dropbox.com/s/abc/hook.3mf?dl=0').url, /dl=1/);
+  assert.equal(readModelLink('https://drive.google.com/file/d/1AbCdEfGhIjKlMn/view').url, 'https://drive.google.com/uc?export=download&id=1AbCdEfGhIjKlMn');
+  assert.deepEqual(readModelLink('https://www.thingiverse.com/thing:763622'), { kind: 'page', site: 'Thingiverse', url: 'https://www.thingiverse.com/thing:763622' });
+  assert.equal(readModelLink('https://example.com/files/Vase.gcode.3mf').name, 'Vase.gcode.3mf');
+  assert.throws(() => readModelLink('no link here'), /Paste the link/);
+  for (const ip of ['10.0.0.148', '127.0.0.1', '192.168.1.5', '172.20.0.1', '169.254.1.1', '::1', 'fd00::1', '::ffff:192.168.1.1']) assert.equal(privateAddress(ip), true, ip);
+  assert.equal(privateAddress('140.82.112.3'), false);
+
+  const fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-link-')), dest = path.join(dir, 'f');
+  const lookup = async h => [{ address: h === 'inside.example' ? '10.0.0.148' : '140.82.112.3' }];
+  const reply = (status, headers = {}, body = 'solid x') => ({ status, ok: status < 300, headers: new Headers(headers), body: [Buffer.from(body)] });
+  try {
+    let asked = [];
+    const name = await fetchModelFile('https://github.com/me/parts/blob/main/clip.stl', dest, { lookup, get: async u => { asked.push(u); return asked.length === 1 ? reply(302, { location: 'https://objects.example/clip?x=1' }) : reply(200, { 'content-disposition': 'attachment; filename="clip.stl"' }); } });
+    assert.equal(name, 'clip.stl'); assert.equal(fs.readFileSync(dest, 'utf8'), 'solid x'); assert.equal(asked.length, 2);
+    await assert.rejects(fetchModelFile('https://inside.example/a.stl', dest, { lookup, get: async () => reply(200) }), /not from your own network/);
+    await assert.rejects(fetchModelFile('https://ok.example/a.stl', dest, { lookup, get: async () => reply(302, { location: 'http://inside.example/a.stl' }) }), /not from your own network/, 'a redirect inside is refused too');
+    await assert.rejects(fetchModelFile('https://ok.example/a.stl', dest, { lookup, get: async () => reply(403) }), /prove you are a person/);
+    await assert.rejects(fetchModelFile('https://drive.google.com/file/d/1AbCdEfGhIjKlMn/view', dest, { lookup, get: async () => reply(200, { 'content-type': 'text/html' }, '<html>') }), /web page, not a file/);
+    await assert.rejects(fetchModelFile('https://www.thingiverse.com/thing:1', dest, { lookup, get: async () => reply(200) }), /page, not a file/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+
+  const sent = [];
+  const p = new Printables({ get: async (u, o) => { sent.push(JSON.parse(o.body)); return { ok: true, json: async () => (sent.length === 1
+    ? { data: { searchPrints2: { totalCount: 30, items: [{ id: '658246', name: 'Modern planter', likesCount: 5, downloadCount: 9, image: { filePath: 'media/prints/658246/a.jpg' }, user: { publicUsername: 'Ondrej' } }] } } }
+    : { data: { print: { id: '3161', name: '3D BENCHY', summary: 'Test', likesCount: 1, downloadCount: 2, license: { name: 'CC0' }, user: { publicUsername: 'Prusa' }, images: [{ filePath: 'media/prints/3161/b.jpg' }, { filePath: 'javascript:x' }], stls: [{ name: 'benchy.stl', fileSize: 100 }], gcodes: [] } } }) }; } });
+  const s = await p.search({ q: 'planter' });
+  assert.deepEqual([s.more, s.models[0].picture, s.models[0].site], [true, 'https://media.printables.com/media/prints/658246/a.jpg', 'printables']);
+  const m = await p.model(3161);
+  assert.deepEqual([m.title, m.pictures.length, m.files[0].name, m.url], ['3D BENCHY', 1, 'benchy.stl', 'https://www.printables.com/model/3161']);
+  await assert.rejects(p.model('x1'), /not a Printables model/);
+});
+
+import { damp } from '../lib/digest.js';
+test('evening summary of the day, and a damp AMS with thirsty filament', async () => {
+  const { Manager } = await import('../lib/manager.js'), fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-digest-')), m = new Manager({ dataDir: dir });
+  try {
+    const alerts = []; m.on('alert', (...a) => alerts.push(a));
+    m.db.run("INSERT INTO printers (id, name, model, host) VALUES (2, 'X1 Carbon', 'x1c', '0.0.0.0')");
+    const evening = new Date(); evening.setHours(21, 5, 0, 0); const at = evening.getTime();
+    assert.equal(m.dailyDigest(evening), null, 'nothing printed, nothing waiting');
+    m.db.run('DELETE FROM settings WHERE key = ?', 'digestday');
+    m.db.run("INSERT INTO jobs (printer_id, name, status, progress, started, ended, materials, cost, reason, created) VALUES (2, 'Clip', 'done', 100, ?, ?, ?, 1.5, '', ?), (2, 'Bracket', 'failed', 40, ?, ?, ?, 0.5, 'Spaghetti', ?)",
+      at - 3 * 3600e3, at - 2 * 3600e3, JSON.stringify([['PLA', 30]]), at, at - 2 * 3600e3, at - 3600e3 - 1800e3, JSON.stringify([['PETG', 12]]), at);
+    const early = new Date(evening); early.setHours(15);
+    assert.equal(m.dailyDigest(early), null, 'not before the evening');
+    const text = m.dailyDigest(evening);
+    assert.match(text, /1 finished, 1 failed\. 1 h 30 min printing, 42 g of filament, about \$2\.00\./); assert.match(text, /Failed: Bracket on X1 Carbon \(Spaghetti\)/);
+    assert.equal(alerts.at(-1)[0], 'digest'); assert.equal(m.dailyDigest(evening), null, 'once a day');
+
+    assert.equal(damp(4), true); assert.equal(damp(2), false); assert.equal(damp(50), true); assert.equal(damp(30), false);
+    const s = { humidity: [2, 5], slots: [{ label: 'A1', type: 'PETG' }, { label: 'B2', type: 'PLA' }, { label: 'B4', type: 'PA6-CF', name: 'Fiberon PA6-CF' }] }, t0 = Date.now();
+    m.dampWatch(2, s, t0); m.dampWatch(2, s, t0 + 20 * 60000); assert.equal(alerts.length, 1, 'not before half an hour');
+    m.dampWatch(2, s, t0 + 31 * 60000);
+    assert.equal(alerts.length, 2); assert.match(alerts[1][1], /AMS B on X1 Carbon is damp/); assert.match(alerts[1][2], /B4 Fiberon PA6-CF takes up water.*PA6-CF 80 °C for 12 h/); assert.doesNotMatch(alerts[1][2], /B2/);
+    m.dampWatch(2, s, t0 + 90 * 60000); assert.equal(alerts.length, 2, 'once a day');
+  } finally { m.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+});

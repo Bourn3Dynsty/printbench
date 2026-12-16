@@ -18,6 +18,7 @@ import { linkSidecar } from './lib/sidecar.js';
 import { Meanings } from './lib/meanings.js';
 import { Firmware } from './lib/firmware.js';
 import { MakerWorld } from './lib/makerworld.js';
+import { Printables, readModelLink, fetchModelFile } from './lib/sites.js';
 import { metricsText, metricsAllowed } from './lib/metrics.js';
 import { HomeAssistant } from './lib/homeassistant.js';
 import { BambuCloud } from './lib/bambucloud.js';
@@ -32,7 +33,7 @@ import { forPrograms } from './lib/slicers.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.json': 'application/json' };
-const POLICY = "default-src 'self'; img-src 'self' data: blob: https://makerworld.bblmw.com https://cdn.shopify.com https://store.bblcdn.com https://store.bblcdn.eu; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'";
+const POLICY = "default-src 'self'; img-src 'self' data: blob: https://makerworld.bblmw.com https://media.printables.com https://cdn.shopify.com https://store.bblcdn.com https://store.bblcdn.eu; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'";
 const MAX_UPLOAD = 2 * 1024 ** 3;
 // The secure name only works over HTTPS. On a home network without it, a plain cookie is used instead.
 const COOKIE = '__Host-print-bench', PLAIN = 'print-bench';
@@ -52,7 +53,7 @@ const deviceName = ua => {
  *  - web:    for a home server or Docker. Open to the network, so everything needs a sign-in,
  *            and a signed-in device can change setup.
  */
-export function createApp(manager, { remotePort = 8486, tailscale = new Tailscale(remotePort), autostart = new Autostart(ROOT), launcher = new Launcher(), makerworld = new MakerWorld(), cloud = new BambuCloud({ dir: manager.dir }), home = new HomeAssistant({ manager }), stores = new Stores(), deliver, post, form, restart = () => {} } = {}) {
+export function createApp(manager, { remotePort = 8486, tailscale = new Tailscale(remotePort), autostart = new Autostart(ROOT), launcher = new Launcher(), makerworld = new MakerWorld(), printables = new Printables(), fetchFile = fetchModelFile, cloud = new BambuCloud({ dir: manager.dir }), home = new HomeAssistant({ manager }), stores = new Stores(), deliver, post, form, restart = () => {} } = {}) {
   const misses = new Map(); // wrong friend links, by address
   const STATIC = new Map(fs.readdirSync(path.join(ROOT, 'public')).map(f => {
     const body = fs.readFileSync(path.join(ROOT, 'public', f)), type = TYPES[path.extname(f)] || 'application/octet-stream';
@@ -285,11 +286,16 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
     if (at('GET', '/api/goods/item')) return json(res, 200, manager.catalog.item(url.searchParams.get('shop'), url.searchParams.get('handle')));
     if (at('GET', '/api/shop')) return json(res, 200, await stores.search({ ...Object.fromEntries(url.searchParams), region: manager.prefs.region }));
     if (at('GET', '/api/shop/item')) return json(res, 200, await stores.item({ ...Object.fromEntries(url.searchParams), region: manager.prefs.region }));
-    if (at('GET', '/api/makerworld')) return json(res, 200, await makerworld.search(Object.fromEntries(url.searchParams)));
+    const person = session?.person || '';
+    if (at('GET', '/api/makerworld')) { const r = await makerworld.search(Object.fromEntries(url.searchParams)); if (!Number(url.searchParams.get('page'))) manager.noteSearch(person, 'search', url.searchParams.get('q')); return json(res, 200, r); }
+    // What to print next, from your colors and searches. Only this person's history is used and shown.
+    if (at('GET', '/api/ideas')) return json(res, 200, { last: manager.lastIdeas(person), colors: manager.colorsOnHand(), history: manager.searchHistory(person).length });
     // Your Bambu Lab account, only for MakerWorld downloads. Signing in and out is for the owner.
     if (at('GET', '/api/bambu')) return json(res, 200, cloud.view());
     if (at('GET', '/api/homeassistant')) { onlyHere(); return json(res, 200, { mqtt: home.view() }); }
-    if (is('GET', 'makerworld')) return json(res, 200, await makerworld.model(id));
+    if (at('GET', '/api/printables')) { const r = await printables.search(Object.fromEntries(url.searchParams)); if (!Number(url.searchParams.get('page'))) manager.noteSearch(person, 'search', url.searchParams.get('q')); return json(res, 200, r); }
+    if (is('GET', 'printables')) { const m = await printables.model(id); manager.noteSearch(person, 'model', m.title); return json(res, 200, m); }
+    if (is('GET', 'makerworld')) { const m = await makerworld.model(id); manager.noteSearch(person, 'model', m.title); return json(res, 200, m); }
     if (is('GET', 'printers', 'activity')) return json(res, 200, { rows: manager.recentActivity(id) });
     if (is('GET', 'printers', 'temps')) return json(res, 200, { rows: manager.recentTemps(id) });
     if (at('GET', '/api/people')) { onlyHere(); return json(res, 200, { people: access.people() }); }
@@ -469,6 +475,10 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
       if (is('POST', 'hunts')) { manager.editHunt(id, b); return ok(); }
       if (at('POST', '/api/ai/key')) { onlyHere(); manager.scout.setKey(b.key); return ok(); }
       if (at('POST', '/api/ai/tips')) { onlyHere(); manager.scout.setTips(b.on); return ok(); }
+      if (at('POST', '/api/ideas')) return json(res, 200, await manager.suggestPrints(session?.person || '', { wish: b.wish, colors: Array.isArray(b.colors) ? b.colors.slice(0, 40).map(String) : [] }, makerworld));
+      if (at('POST', '/api/ideas/forget')) { manager.forgetSearches(session?.person || ''); return ok(); }
+      if (is('POST', 'printers', 'plate')) { onlyHere(); await manager.savePlate(id, !!b.other); return ok(); }
+      if (is('POST', 'printers', 'rename')) { onlyHere(); manager.renamePrinter(id, b.name); return ok(); }
       if (is('POST', 'printers', 'errorhelp')) return json(res, 200, await manager.helpWithError(id, b.error, { again: !!b.again, question: b.question }));
       if (is('POST', 'jobs', 'advice')) return json(res, 200, await manager.advise(id, { question: b.question }));
       if (at('POST', '/api/ai/daily')) { onlyHere(); manager.scout.setDaily(b.on); return ok(); }
@@ -477,6 +487,15 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
       if (at('POST', '/api/goods/watch')) { manager.catalog.watch(b.shop, b.sku, b.on !== false); return ok(); }
       if (at('POST', '/api/bambu/signin')) { onlyHere(); return json(res, 200, await cloud.signIn(b)); }
       if (at('POST', '/api/bambu/code')) { onlyHere(); return json(res, 200, await cloud.sendCode(b.account)); }
+      // A pasted or shared link: a file is fetched and added, a model page is said what it is, so the page can open it.
+      if (at('POST', '/api/models/link')) {
+        const what = readModelLink(b.link);
+        if (what.kind !== 'file') return json(res, 200, what);
+        if (asks) throw new UserError('Ask someone who runs the printers to print it.', { status: 403 });
+        fs.mkdirSync(path.join(manager.dir, 'files'), { recursive: true });
+        const tmp = path.join(manager.dir, 'files', `upload-link-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+        try { const name = await fetchFile(what.url, tmp); return json(res, 200, { kind: 'file', added: await manager.addAny(tmp, name, 'Downloads') }); } finally { fs.rmSync(tmp, { force: true }); }
+      }
       if (at('POST', '/api/makerworld/get')) {
         if (asks) throw new UserError('Ask someone who runs the printers to print it.', { status: 403 });
         fs.mkdirSync(path.join(manager.dir, 'files'), { recursive: true });

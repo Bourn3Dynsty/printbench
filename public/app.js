@@ -14,7 +14,7 @@ import { loadSlicers } from './programs.js';
 import { takeShared } from './share.js';
 import { printArrived } from './bambu.js';
 import { files, filesPage, historyPage, jobDialog, labelDialog } from './library.js';
-import { printerPanels } from './printer.js';
+import { printerPanels, renameDialog } from './printer.js';
 import { allDialog } from './fleet.js';
 import { homePage, homeKey } from './home.js';
 import { projectsPage, projectsKey, projectDialog } from './projects.js';
@@ -131,7 +131,7 @@ function drawHead(p) {
     headKey = key;
     baseTitle = `${title} · Print Bench`;
     const all = app.data.printers, at = p ? all.findIndex(x => x.id === p.id) : 0, hop = (pic, word, by) => { const to = all[(at + by + all.length) % all.length]; return iconButton(pic, `${word}: ${to.name}`, () => app.go(`printer/${to.id}`), { small: true, cls: 'bare' }); };
-    $('#title').replaceChildren(...[(p || pr) && iconButton('back', p ? 'Back to printers' : 'Back to projects', () => app.go(p ? 'printers' : 'projects'), { small: true }), p && all.length > 1 && [hop('left', 'Previous printer', -1), hop('right', 'Next printer', 1)], h('div', { class: 'grow' }, h('h1', null, title), h('p', { class: 'dim', id: 'sub' }))].flat().filter(Boolean));
+    $('#title').replaceChildren(...[(p || pr) && iconButton('back', p ? 'Back to printers' : 'Back to projects', () => app.go(p ? 'printers' : 'projects'), { small: true }), p && all.length > 1 && [hop('left', 'Previous printer', -1), hop('right', 'Next printer', 1)], h('div', { class: 'grow' }, h('div', { class: 'row' }, h('h1', null, title), p && app.me.admin && iconButton('edit', `Rename ${p.name}`, () => renameDialog(p), { small: true })), h('p', { class: 'dim', id: 'sub' }))].flat().filter(Boolean));
     $('#actions').replaceChildren(...[...(p || pr ? [] : [tab === 'printers' && app.data.printers.length > 1 && iconButton('all', 'All printers', allDialog), tab === 'filament' && app.data.spools.length > 0 && iconButton('label', 'Labels', () => labelDialog(app.data.spools)),
       page.add && (runs() || (tab === 'files' && app.me.role === 'member')) && (!page.admin || app.me.admin) && iconButton('plus', page.add[0], page.add[1], { cls: 'primary' })])].filter(Boolean));
   }

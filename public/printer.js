@@ -151,7 +151,21 @@ function carePanel(p) {
     app.me.admin && h('button', { onclick: () => checkPrinter(p) }, 'Check connection'),
     app.me.admin && !p.plug && h('button', { onclick: () => plugDialog(p) }, 'Smart plug'),
     app.me.admin && h('button', { onclick: () => wledDialog(p) }, 'Status light'),
+    app.me.admin && app.data.models[p.model].bambu && h('button', { onclick: () => plateDialog(p) }, p.plate === 'other' ? 'Build plate: other' : 'Build plate'),
     app.me.admin && h('button', { onclick: () => printerDialog(p) }, 'Edit printer')));
+}
+
+/** Plates without Bambu's marker, like a BIQU Cool Plate: the printer's camera stops the print for them unless told not to look. */
+function plateDialog(p) {
+  open(`Build plate on ${p.name}`, [h('p', { class: 'dim' }, 'Bambu printers look for the marker printed on Bambu\'s own plates, and stop the print when they can\'t find it or think it is the wrong plate. Plates from other makers, like the BIQU Cool Plate, have no marker.'),
+    field('Plates you use', select('plate', [['', 'Bambu Lab plates, with the marker'], ['other', 'Other plates (BIQU Cool Plate and others)']], p.plate || '')),
+    h('p', { class: 'dim small' }, 'With other plates, Print Bench switches the plate check off on the printer before each print it starts. If the printer still stops for the plate marker or plate type, Print Bench clears the message and carries on, and notes it in the activity. "Build plate not placed properly" is never skipped, as that comes from the bed sensors and can be real. Pick the plate type (Cool Plate, Textured PEI…) in your slicer to match, so the bed temperature is right.')],
+  'Save', d => api('POST', `/api/printers/${p.id}/plate`, { other: d.get('plate') === 'other' }));
+}
+/** A friendlier name, without going through the connection settings. */
+export function renameDialog(p) {
+  open(`Rename ${p.name}`, [field('Name', h('input', { name: 'name', required: true, maxlength: '40', value: p.name, autocomplete: 'off', placeholder: 'Garage X1C' }), 'Shown everywhere in Print Bench, in alerts and in Home Assistant.')],
+    'Rename', d => api('POST', `/api/printers/${p.id}/rename`, { name: d.get('name') }));
 }
 
 const PLUGS = [['tasmota', 'Tasmota'], ['shelly', 'Shelly (first generation)'], ['shelly2', 'Shelly Plus, Pro or Gen3']];

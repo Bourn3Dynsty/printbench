@@ -49,7 +49,7 @@ export function appCard(st) {
   h('h3', null, 'Only at home'), h('p', { class: 'dim' }, 'Any device on your network can open this in its browser, without alerts:'), h('code', null, home), h('p', { class: 'dim small' }, 'That address is not encrypted. Never forward it through your router, and leave Tailscale Funnel off.'));
 }
 
-const KINDS = [['problem', 'A print fails, pauses, loses contact or has a problem'], ['done', 'A print finishes, or drying is done'], ['layer', 'The first layer is done'], ['progress', 'Progress at 25, 50 and 75%, without a sound'], ['start', 'A print starts'], ['care', 'Maintenance is due'], ['tips', 'AI advice after a failed print'], ['deals', 'Daily filament prices']];
+const KINDS = [['problem', 'A print fails, pauses, loses contact or has a problem'], ['done', 'A print finishes, or drying is done'], ['layer', 'The first layer is done'], ['progress', 'Progress at 25, 50 and 75%, without a sound'], ['start', 'A print starts'], ['care', 'Maintenance is due, or an AMS is damp'], ['tips', 'AI advice after a failed print or a printer error'], ['deals', 'Daily filament prices'], ['digest', 'Evening summary of the day']];
 export function alertCard(st, sub, reload) {
   const title = 'Alerts on this device', kinds = sub && st.alerts.kinds, options = st.alerts.options || {}, boss = ['owner', 'operator'].includes(app.me.role);
   const save = (list, more = options) => api('POST', '/api/alerts', { sub: sub.toJSON(), kinds: list, options: more });

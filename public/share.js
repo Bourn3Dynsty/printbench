@@ -5,6 +5,7 @@ import { app } from './common.js';
 import { runs } from './asks.js';
 import { printArrived } from './bambu.js';
 import { openModel } from './world.js';
+import { printFromLink } from './sites.js';
 
 export const WORLD = /makerworld\.com\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?models\/(\d{1,12})/i;
 
@@ -35,5 +36,7 @@ export async function takeShared() {
   }
   const words = [url, text, title].filter(Boolean).join(' '), world = WORLD.exec(words);
   if (world) return openModel({ id: Number(world[1]), title: title || 'MakerWorld model' });
-  toast('Share a 3MF, G-code or STL file, or a MakerWorld model, to print it here.');
+  const link = /https?:\/\/\S+/i.exec(words)?.[0];
+  if (link) return printFromLink(link);
+  toast('Share a 3MF, G-code or STL file, or a link to a model, to print it here.');
 }

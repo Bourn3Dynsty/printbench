@@ -832,3 +832,10 @@ label.switch input:checked { background: var(--accent); }
 label.switch input:checked::after { transform: translateX(18px); }
 label.switch input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .opts { gap: 2px; }
+
+/* Colors to use for print ideas: small pills that can be switched off. */
+.colorchips { display: flex; flex-wrap: wrap; gap: 6px; }
+.colorchips .chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 6px; border-radius: 999px; min-height: 0; font-weight: 400; }
+.colorchips .chip[aria-pressed="false"] { opacity: .45; text-decoration: line-through; }
+.colorchips .chip .dot { width: 14px; height: 14px; }
+.idea .dots .dot { width: 14px; height: 14px; }

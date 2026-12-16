@@ -125,7 +125,7 @@ function phoneCard({ phone, hasPassword, qr }) {
 
 const topic = () => `https://ntfy.sh/print-bench-${[...crypto.getRandomValues(new Uint8Array(12))].map(b => (b % 36).toString(36)).join('')}`;
 const SOUNDS = ['pushover', 'bike', 'bugle', 'cashregister', 'classical', 'cosmic', 'falling', 'gamelan', 'incoming', 'intermission', 'magic', 'mechanical', 'pianobar', 'siren', 'spacealarm', 'tugboat', 'alien', 'climb', 'persistent', 'echo', 'updown', 'vibrate', 'none'];
-const KIND = { done: 'Finished prints', problem: 'Problems', start: 'Started prints', layer: 'First layer done', progress: 'Progress at 25, 50 and 75%', care: 'Maintenance due', ask: 'Print requests', tips: 'AI advice after a failed print', deals: 'Daily filament prices' }, STYLE = [['discord', 'Discord'], ['slack', 'Slack'], ['ntfy', 'ntfy (phone app)'], ['gotify', 'Gotify'], ['json', 'Something else (JSON)']];
+const KIND = { done: 'Finished prints', problem: 'Problems', start: 'Started prints', layer: 'First layer done', progress: 'Progress at 25, 50 and 75%', care: 'Maintenance due', ask: 'Print requests', tips: 'AI advice after a failed print or a printer error', deals: 'Daily filament prices', digest: 'Evening summary of the day' }, STYLE = [['discord', 'Discord'], ['slack', 'Slack'], ['ntfy', 'ntfy (phone app)'], ['gotify', 'Gotify'], ['json', 'Something else (JSON)']];
 /** Messages to a chat channel or another program. The address itself is never shown again. */
 function hookCard(list) {
   const ntfy = h('p', { class: 'note', hidden: true }, 'Install the ntfy app on your phone and subscribe to this topic there. Anyone who knows the address can read the messages, so keep it to yourself. This works without an encrypted address.');

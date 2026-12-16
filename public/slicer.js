@@ -14,7 +14,7 @@ const remember = (k, v) => { try { if (v === undefined) return JSON.parse(localS
 /** Says what is missing when nothing here can slice. */
 function noSlicer() {
   show('Slicing needs a slicer', h('div', { class: 'stack' }, h('p', null, 'Print Bench uses Bambu Studio for the Bambu printers and Snapmaker Orca for the U1, with their own settings. It found neither for your printers.'),
-    h('ul', { class: 'plain' }, h('li', null, app.me.web ? 'Connect your main PC under Settings, Your desktop. It slices whenever it is on.' : 'Install them on this PC.'), app.me.web && h('li', null, 'Or add the slicer to the server, so your PC can stay off. The guide explains how.'))), h('button', { class: 'primary', onclick: () => dialog.close() }, 'Close'));
+    h('ul', { class: 'plain' }, h('li', null, app.me.web ? 'Connect your main PC under Settings, Your desktop. It slices whenever it is on.' : 'Install them on this PC.'), app.me.web && h('li', null, 'Or slice on the server, so your PC can stay off: on the server, in the Print Bench folder, run ', h('code', null, 'git pull'), ' and then ', h('code', null, 'docker compose --profile slicer up -d --build'), '. The first start downloads about 330 MB, and the server slicer shows up here a minute later. Use that same command for updates from then on.'))), h('button', { class: 'primary', onclick: () => dialog.close() }, 'Close'));
 }
 
 export async function sliceDialog(s, printerId) {
