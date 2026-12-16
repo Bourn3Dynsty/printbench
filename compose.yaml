@@ -25,7 +25,9 @@ services:
 
     volumes:
       - data:/data                   # printers, files, history and the daily copies
-      - ./inbox:/inbox               # sliced files saved here are added by themselves
+      # Sliced files saved here are added by themselves. To use a folder on a network share instead, put
+      # PRINT_BENCH_INBOX_DIR=/data/print-bench-inbox   (any folder on the server) in a file named .env next to this one.
+      - ${PRINT_BENCH_INBOX_DIR:-./inbox}:/inbox
       - link:/link                   # hands its key to the optional slicer below, and nothing else
 
     # The app only needs to write to its data, so everything else is locked.
