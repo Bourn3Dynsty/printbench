@@ -93,8 +93,9 @@ export function waitDialog(id, name, go = false) {
   }, 400);
 }
 /** Print a sliced file in one go: the printers it was sliced for, and on choosing one, the print sheet. */
-export function printSheet(f) {
-  const fit = fitting(f), plates = f.meta.plates;
+/** want: one plate, as when printing again from History. */
+export function printSheet(f, want) {
+  const fit = fitting(f), all = f.meta.plates, plates = all.some(x => x.index === want) ? all.filter(x => x.index === want) : all;
   if (!fit.length) return toast(`${f.name} was sliced for ${f.meta.printerModel || 'another printer'}. Slice the model again for one of yours.`);
   const ready = [...fit].sort((a, b) => isFree(b.status) - isFree(a.status) || b.status.online - a.status.online);
   if (ready.length === 1 && plates.length === 1 && isFree(ready[0].status)) return printNow(f, plates[0].index, ready[0]);

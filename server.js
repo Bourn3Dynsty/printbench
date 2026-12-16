@@ -139,6 +139,8 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
       res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': s.buf.length, 'Cache-Control': 'private, max-age=86400' });
       return res.end(s.buf);
     }
+    // A phone shared something before the page's own helper was running: nothing is kept, the files page opens.
+    if (method === 'POST' && pathname === '/share') { req.resume(); res.writeHead(303, { Location: '/#files' }); return res.end(); }
     if (method !== 'GET' && req.headers['x-print-bench'] !== '1') return json(res, 403, { error: 'Request blocked.' });
 
     // A friend's own link: their requests and the print menu, nothing else. No sign-in, so a wrong link is slowed down.

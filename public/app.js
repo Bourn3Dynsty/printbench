@@ -11,6 +11,8 @@ import { carePage, careKey } from './care.js';
 import { shopPage, shopKey, needCount } from './buy.js';
 import { filamentPage, filamentKey } from './filament.js';
 import { loadSlicers } from './programs.js';
+import { takeShared } from './share.js';
+import { printArrived } from './bambu.js';
 import { files, filesPage, historyPage, jobDialog, labelDialog } from './library.js';
 import { printerPanels } from './printer.js';
 import { allDialog } from './fleet.js';
@@ -25,7 +27,8 @@ import { loadSetup, signInForm } from './setup.js';
 
 const picker = $('#picker'), main = $('main'), bar = $('#bar');
 let tab = 'printers', only = 0, scanned = 0; // only is the printer whose own page is open, scanned a spool from its label
-const readHash = () => { const [t, id] = location.hash.slice(1).split('/'); if (t === 'printer') { tab = t; only = +id || 0; } else if (t === 'spool') { tab = 'filament'; only = 0; scanned = +id || 0; } else if (t === 'project') { tab = 'projects'; only = +id || 0; } else { tab = Object.hasOwn(PAGES, t) ? t : startPage(Object.keys(PAGES)); only = 0; } };
+let shared = false; // something was shared to Print Bench from another app
+const readHash = () => { const [t, id] = location.hash.slice(1).split('/'); if (t === 'shared') { shared = true; history.replaceState(null, '', '#files'); return readHash(); } if (t === 'printer') { tab = t; only = +id || 0; } else if (t === 'spool') { tab = 'filament'; only = 0; scanned = +id || 0; } else if (t === 'project') { tab = 'projects'; only = +id || 0; } else { tab = Object.hasOwn(PAGES, t) ? t : startPage(Object.keys(PAGES)); only = 0; } };
 
 // ---- pages
 function cameraCard(p) {
@@ -202,6 +205,7 @@ async function addFiles(list) {
     try { last = await api('POST', `/api/files?name=${encodeURIComponent(f.name)}${into ? `&folder=${encodeURIComponent(into)}` : ''}`, f); n++; } catch (e) { toast(`${f.name}: ${e.message}`); return; }
   }
   if (n) { toast(n === 1 ? 'File added' : `${n} files added`); files.kind = last.shape ? 'models' : 'sliced'; files.folder = into; files.q = ''; app.go('files'); }
+  if (n === 1 && list.length === 1 && runs() && matchMedia('(max-width: 760px)').matches) printArrived(last); // on a phone, straight on to printing, like Bambu Handy
 }
 picker.addEventListener('change', () => { addFiles([...picker.files]); picker.value = ''; });
 addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('dragging'); });
@@ -236,7 +240,7 @@ async function start() {
   quality.local = app.me.local; hooks.look = !runs(); headKey = ''; drawBar(); loadSlicers();
   let first = true;
   events = new EventSource('/api/events');
-  events.onmessage = e => { app.data = fold(first ? null : app.data, JSON.parse(e.data)); first = false; $('#lost').hidden = true; render(); };
+  events.onmessage = e => { app.data = fold(first ? null : app.data, JSON.parse(e.data)); first = false; $('#lost').hidden = true; render(); if (shared) { shared = false; takeShared().catch(x => toast(x.message)); } };
   events.onerror = () => { events.close(); $('#lost').hidden = false; clearTimeout(retry); retry = setTimeout(start, 3000); };
 }
 hooks.signedOut = start;

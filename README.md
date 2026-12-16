@@ -10,6 +10,9 @@ The setup it is made for: **the server** runs Print Bench day and night and look
 
 - **One tap:** every sliced file has a **Print** button. It picks the printer the file was sliced for (or asks, if you have several), then opens the print sheet: filament for each AMS slot, **bed leveling**, **timelapse** and **flow dynamics calibration** switches, and the live camera to check the bed.
 - **Models:** slicing a model has *Print when it is sliced* switched on, so the print sheet opens as soon as the slicer is done.
+- **Share to Print Bench (Android):** add Print Bench to the home screen, then use the phone's Share button on a 3MF, G-code or STL file (Files app, Downloads, a chat) or on a MakerWorld model (MakerWorld app or browser) and choose Print Bench. A sliced file opens the print sheet, a model opens the slicer with *Print when it is sliced* on, and a MakerWorld link opens its print profiles. iPhones don't let web apps receive shares yet: use Add files there.
+- **Add files on a phone** goes on to the print sheet (or the slicer for a model) by itself.
+- **Print again** in History opens the print sheet for the same plate; **Queue again** puts it in the queue. Prints started from the slicer or the printer are matched to a file of the same name.
 - **MakerWorld print profiles:** in Files, Find models, open a model and press **Print** next to a print profile made for your printer. Print Bench fetches it with your Bambu Lab sign-in (Settings, Bambu Lab account), the way Bambu Handy does, saves it under Files in the folder MakerWorld, and opens the print sheet. A profile that is not sliced yet goes through the slicer first. Your password goes to Bambu Lab once and is never kept; only the sign-in Bambu Lab returns is kept, in the data folder.
 
 ## Smart plugs, metrics and other helpers

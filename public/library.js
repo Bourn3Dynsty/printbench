@@ -5,7 +5,7 @@ import { queueDialog } from './jobs.js';
 import { costs, priced, money } from './cost.js';
 import { fitting } from './queue.js';
 import { manyDialog } from './many.js';
-import { asks } from './asks.js';
+import { asks, runs } from './asks.js';
 import { layerDialog } from './viewer.js';
 import { partDialog } from './projects.js';
 import { modelCard } from './programs.js';
@@ -85,7 +85,9 @@ function adviceBox(j) {
   return box;
 }
 export function jobDialog(j) {
-  const f = app.data.files.find(x => x.id === j.file_id), used = j.grams ? j.grams * j.progress / 100 : 0, kinds = j.materials ? JSON.parse(j.materials).map(([t, g]) => `${t || 'Not stated'} ${grams(g)}`).join(', ') : '';
+  // A print started from the slicer or the printer is matched to a file of the same name, so it can be printed again too.
+  const bare = n => String(n || '').replace(/\.(gcode\.3mf|3mf|gcode)$/i, '').trim().toLowerCase();
+  const f = app.data.files.find(x => x.id === j.file_id) || (!j.file_id && app.data.files.find(x => bare(x.name) === bare(j.name))), used = j.grams ? j.grams * j.progress / 100 : 0, kinds = j.materials ? JSON.parse(j.materials).map(([t, g]) => `${t || 'Not stated'} ${grams(g)}`).join(', ') : '';
   const status = select('status', [...(j.status === 'unknown' ? [['', 'Not known']] : []), ['done', 'Finished well'], ['failed', 'Failed'], ['cancelled', 'Cancelled']], j.status === 'unknown' ? '' : j.status, { required: true });
   const why = field('Why', select('reason', [['', 'Not stated'], ...app.data.reasons.map(r => [r, r])], j.reason));
   const draw = () => { why.hidden = status.value === 'done'; };
@@ -97,7 +99,7 @@ export function jobDialog(j) {
     adviceBox(j),
     field('How it went', status), why, field('Your notes', h('textarea', { name: 'remark', maxlength: '300', rows: '2' }, j.remark))],
   'Save', d => api('POST', `/api/jobs/${j.id}/judge`, { status: d.get('status'), reason: d.get('reason'), remark: d.get('remark') }),
-  f && h('button', { type: 'button', onclick: () => queueDialog(f, j) }, 'Print again'));
+  f && [h('button', { type: 'button', onclick: () => queueDialog(f, j) }, runs() ? 'Queue again' : 'Ask again'), runs() && h('button', { type: 'button', onclick: () => printSheet(f, j.plate) }, 'Print again')].filter(Boolean));
 }
 export function historyPage() {
   const all = app.data.history;

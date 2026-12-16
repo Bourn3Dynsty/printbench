@@ -3,8 +3,14 @@
   "shortcuts": [
     { "name": "Cameras", "url": "/#cameras", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
     { "name": "Printers", "url": "/#printers", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
-    { "name": "Queue", "url": "/#queue", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] }
+    { "name": "Queue", "url": "/#queue", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Print a file", "url": "/#files", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] }
   ],
+  "share_target": {
+    "action": "/share", "method": "POST", "enctype": "multipart/form-data",
+    "params": { "title": "title", "text": "text", "url": "url",
+      "files": [{ "name": "file", "accept": [".3mf", ".gcode", ".stl", ".step", ".stp", ".obj", "model/3mf", "model/stl", "model/obj", "application/vnd.ms-package.3dmanufacturing-3dmodel+xml", "application/sla", "application/octet-stream", "text/x-gcode"] }] }
+  },
   "background_color": "#ffffff", "theme_color": "#ffffff",
   "icons": [
     { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },

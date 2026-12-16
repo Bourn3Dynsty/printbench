@@ -35,6 +35,8 @@ export function worldView(q) {
   return [h('div', { class: 'row between' }, h('h2', null, 'MakerWorld'), select('order', ORDERS, state.order, { 'aria-label': 'Order', class: 'bytag', onchange: e => { state.order = e.target.value; load(); } })), grid, foot];
 }
 
+/** One model's page, also for a MakerWorld link shared to Print Bench. */
+export const openModel = m => modelDialog(m);
 function modelDialog(m) {
   const box = h('div', { class: 'stack' }, h('p', { class: 'dim' }, 'Loading…')), get = h('a', { class: 'button primary', target: '_blank', rel: 'noopener noreferrer', href: `https://makerworld.com/en/models/${m.id}` }, 'Get it on MakerWorld');
   show(m.title, box, h('button', { onclick: () => dialog.close() }, 'Close'), get);

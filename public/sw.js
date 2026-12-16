@@ -1,10 +1,21 @@
 // Runs in the background so alerts arrive while the app is closed, and keeps a copy of the page itself
 // so the app still opens, and can say what is wrong, when your PC can't be reached.
-const CACHE = 'page-34', PAGE = ['/', '/style.css', '/theme.js', '/app.js', '/ui.js', '/common.js', '/live.js', '/jobs.js', '/printer.js', '/printers.js', '/fleet.js', '/queue.js', '/care.js', '/library.js', '/temps.js', '/stats.js', '/tally.js', '/setup.js', '/connect.js', '/spools.js', '/match.js', '/home.js', '/projects.js', '/cost.js', '/plan.js', '/timeline.js', '/viewer.js', '/wall.js', '/search.js', '/many.js', '/asks.js', '/art.js', '/programs.js', '/slicer.js', '/klipper.js', '/finder.js', '/world.js', '/shop.js', '/buy.js', '/parts.js', '/goods.js', '/deals.js', '/trends.js', '/friendlinks.js', '/bambu.js', '/smarthome.js', '/filament.js', '/extras.js', '/desk.js', '/phone.js', '/icon-192.png', '/logo.svg', '/manifest.webmanifest'];
+const CACHE = 'page-35', PAGE = ['/', '/style.css', '/theme.js', '/app.js', '/ui.js', '/common.js', '/live.js', '/jobs.js', '/printer.js', '/printers.js', '/fleet.js', '/queue.js', '/care.js', '/library.js', '/temps.js', '/stats.js', '/tally.js', '/setup.js', '/connect.js', '/spools.js', '/match.js', '/home.js', '/projects.js', '/cost.js', '/plan.js', '/timeline.js', '/viewer.js', '/wall.js', '/search.js', '/many.js', '/asks.js', '/art.js', '/programs.js', '/slicer.js', '/klipper.js', '/finder.js', '/world.js', '/shop.js', '/buy.js', '/parts.js', '/goods.js', '/deals.js', '/trends.js', '/friendlinks.js', '/bambu.js', '/share.js', '/smarthome.js', '/filament.js', '/extras.js', '/desk.js', '/phone.js', '/icon-192.png', '/logo.svg', '/manifest.webmanifest'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => c.addAll(PAGE))); });
 self.addEventListener('activate', e => e.waitUntil((async () => { for (const k of await caches.keys()) if (k !== CACHE) await caches.delete(k); await self.clients.claim(); })()));
+// Something shared to Print Bench from another app on the phone: a sliced file, a model or a MakerWorld link.
+// It is kept on the phone until the page picks it up, then sent to Print Bench the usual way.
+const SHARED = 'shared';
+async function takeShare(request) {
+  const form = await request.formData(), box = await caches.open(SHARED), files = form.getAll('file').filter(f => f && f.size > 0).slice(0, 10);
+  for (const k of await box.keys()) await box.delete(k);
+  await box.put('/shared/text', new Response(JSON.stringify({ title: form.get('title') || '', text: form.get('text') || '', url: form.get('url') || '', files: files.length })));
+  for (const [i, f] of files.entries()) await box.put(`/shared/file-${i}`, new Response(f, { headers: { 'X-Name': encodeURIComponent(f.name || `shared-${i}.3mf`) } }));
+  return Response.redirect('/#shared', 303);
+}
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
+  if (e.request.method === 'POST' && url.origin === location.origin && url.pathname === '/share') { e.respondWith(takeShare(e.request).catch(() => Response.redirect('/#files', 303))); return; }
   if (e.request.method !== 'GET' || url.origin !== location.origin || !PAGE.includes(url.pathname)) return; // never printer data
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);

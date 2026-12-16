@@ -53,8 +53,12 @@ export async function printProfile(x, title) {
     if (/sign in/i.test(e.message) && app.me.admin) { dialog.close(); return signInDialog(() => printProfile(x, title)); }
     return show('That did not work', h('p', { class: 'note' }, e.message), h('button', { onclick: () => dialog.close() }, 'Close'));
   }
-  if (r.shape) { const s = await arrive('shapes', r.id); dialog.close(); return s ? sliceDialog(s) : app.go('files'); }
-  const f = await arrive('files', r.id);
   dialog.close();
+  return printArrived(r);
+}
+/** After a file was added: a sliced one opens the print sheet, a model the slicer, as soon as the page knows of it. */
+export async function printArrived(r) {
+  if (r.shape) { const s = await arrive('shapes', r.id); return s ? sliceDialog(s) : app.go('files'); }
+  const f = await arrive('files', r.id);
   return f ? printSheet(f) : app.go('files');
 }
