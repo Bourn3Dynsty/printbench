@@ -1,5 +1,5 @@
 // The shared queue: prints that are not tied to a printer yet, and which printer suits each one.
-import { h, api, act, open, ask, field, show, dialog } from './ui.js';
+import { h, api, act, open, ask, field, show, dialog, toast } from './ui.js';
 import { app, time, grams, ACTIVE, STATE, isFree, lookOf, thumb, icon, iconButton, choices, figure, dueText, dueField, dueFrom, dueClass } from './common.js';
 import { timeline } from './timeline.js';
 import { queueView, waitingOn, startDialog, sameMaterial, tagField } from './jobs.js';
@@ -38,7 +38,8 @@ function chooseDialog(w) {
 }
 const editDialog = w => open('Edit', [h('p', { class: 'dim' }, w.name), field('Copies', h('input', { name: 'copies', type: 'number', min: '1', max: '50', value: String(w.copies), required: true })), field('Note', h('input', { name: 'note', maxlength: '200', value: w.note, placeholder: 'For whom, or what to watch for' })), dueField(w.due), tagField(w.tag)],
   'Save', d => api('POST', `/api/queue/${w.id}`, { copies: +d.get('copies'), note: d.get('note'), due: dueFrom(d.get('due')), tag: d.get('tag') || '' }),
-  h('button', { type: 'button', class: 'danger', onclick: () => ask('Remove from the queue?', `${w.name} stays in your files.`, 'Remove', () => api('DELETE', `/api/queue/${w.id}`)) }, 'Remove'));
+  [h('button', { type: 'button', class: 'danger', onclick: () => ask('Remove from the queue?', `${w.name} stays in your files.`, 'Remove', () => api('DELETE', `/api/queue/${w.id}`)) }, 'Remove'),
+    h('button', { type: 'button', title: 'Adds the same print again at the end of the queue', onclick: act(async () => { await api('POST', '/api/jobs', { fileId: w.file_id, plate: w.plate, copies: w.copies, note: w.note, due: w.due, tag: w.tag || '' }); dialog.close(); toast('Copied to the end of the queue.'); }) }, 'Copy')]);
 
 /** The number of copies, with a button on each side. */
 function amount(w) {

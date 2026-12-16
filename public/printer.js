@@ -149,7 +149,31 @@ function carePanel(p) {
   return panel('Maintenance', p.is_out === 1 && h('p', { class: 'note' }, `Out of service${p.out_note ? `: ${p.out_note}` : ''}`), taskList(p), p.tags.length > 0 && h('p', { class: 'tags' }, p.tags.map(t => h('span', { class: 'tag' }, t))), h('div', { class: 'row' }, h('button', { onclick: () => tagDialog(p) }, 'Tags'), h('button', { onclick: outDialog(p) }, p.is_out ? 'Put back in service' : 'Take out of service'),
     s.canCalibrate && h('button', { disabled: !isIdle(p), onclick: () => bedClear(p, `Calibrate ${p.name}?`, 'It measures the bed and its own vibration. This takes a while, makes noise and shakes the printer.', 'Calibrate', 'calibrate') }, 'Calibrate'),
     app.me.admin && h('button', { onclick: () => checkPrinter(p) }, 'Check connection'),
+    app.me.admin && !p.plug && h('button', { onclick: () => plugDialog(p) }, 'Smart plug'),
     app.me.admin && h('button', { onclick: () => printerDialog(p) }, 'Edit printer')));
+}
+
+const PLUGS = [['tasmota', 'Tasmota'], ['shelly', 'Shelly (first generation)'], ['shelly2', 'Shelly Plus, Pro or Gen3']];
+function plugDialog(p) {
+  const g = p.plug || {};
+  open(`Smart plug for ${p.name}`, [h('p', { class: 'dim' }, 'A Tasmota or Shelly plug on your home network, between the printer and the wall. Print Bench talks to it directly; nothing goes through the cloud.'),
+    field('Kind of plug', select('kind', [['', 'No plug'], ...PLUGS], g.kind || 'tasmota')),
+    field('Address', h('input', { name: 'host', maxlength: '120', value: g.host || '', placeholder: '10.0.0.70', autocomplete: 'off', inputmode: 'url' }), 'As shown in the plug\'s own app or your router.'),
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'autoOff', checked: g.autoOff ?? true }), h('span', null, 'Turn the printer off after a print', h('small', { class: 'dim', style: 'display:block' }, 'Only once the nozzle and the bed are below 45 °C, and never while something prints.'))),
+    field('Wait after the print (minutes)', h('input', { name: 'minutes', type: 'number', min: '0', max: '240', inputmode: 'numeric', value: String(g.minutes ?? 10) }))],
+  'Save', d => api('POST', `/api/printers/${p.id}/plug`, { kind: d.get('kind'), host: d.get('host'), autoOff: !!d.get('autoOff'), minutes: +d.get('minutes') }));
+}
+/** The printer's power, through its smart plug. Shown also when the printer is off, so it can be turned on. */
+function powerPanel(p) {
+  const g = p.plug, busy = ['printing', 'paused'].includes(p.status.state), flip = on => act(() => api('POST', `/api/printers/${p.id}/power`, { on }));
+  const left = g.offAt && Math.max(0, Math.round((g.offAt - Date.now()) / 60000));
+  return panel('Power', h('dl', { class: 'facts' },
+    h('div', null, h('dt', null, 'Smart plug'), h('dd', null, !g.reached ? 'Not reached' : g.on ? 'On' : 'Off')),
+    g.watts !== null && g.reached && h('div', null, h('dt', null, 'Drawing now'), h('dd', { class: 'num' }, `${Math.round(g.watts)} W`)),
+    g.autoOff && h('div', null, h('dt', null, 'After a print'), h('dd', null, g.offAt ? (left ? `Turns off in ${left} min, once cool` : 'Turns off once cool') : `Turns off ${g.minutes} min later, once cool`))),
+  h('div', { class: 'row' }, g.on !== true && h('button', { class: 'primary', onclick: flip(true) }, 'Turn on'),
+    g.on !== false && h('button', { disabled: busy, title: busy ? 'Not while printing' : '', onclick: () => ask(`Turn ${p.name} off?`, 'Its smart plug cuts the power.', 'Turn off', () => api('POST', `/api/printers/${p.id}/power`, { on: false })) }, 'Turn off'),
+    app.me.admin && h('button', { onclick: () => plugDialog(p) }, 'Plug settings')));
 }
 
 const current = p => app.data.printers.find(x => x.id === p.id) || p;
@@ -193,6 +217,7 @@ export function printerPanels(p) {
       on && (s.fans?.length > 0 || s.speed || typeof s.light === 'boolean') && at(7, 'comfort', k(s.light, s.fans, s.speed, s.speeds), () => comfortPanel(p)),
       on && (app.me.admin || app.data.buttons.some(b => b.model === p.model)) && at(13, 'buttons', k(app.data.buttons, idle), () => buttonsPanel(p)),
       on && p.model === 'u1' && at(6, 'klipper', k(s.height, s.flow, s.homed, idle, active), () => panel('Fine tuning and tools', klipperPanel(p, idle))),
+      p.plug && at(11, 'power', k(p.plug, p.status.state), () => powerPanel(p)),
       at(12, 'activity', k(p.since, lookOf(p), s.working && s.doing), () => activityPanel(p)),
     ],
     [

@@ -1,6 +1,6 @@
 import { $, h, api, act, toast, show, dialog, hooks } from './ui.js';
 import { menuOrder, startPage } from './shop.js';
-import { app, clock, grams, ACTIVE, icon, iconButton, stateOf, theme, control } from './common.js';
+import { app, clock, grams, time, ACTIVE, icon, iconButton, stateOf, theme, control } from './common.js';
 import { bringLink } from './desk.js';
 import { phoneHint } from './phone.js';
 import { quality, keptView, forgetViews } from './live.js';
@@ -112,18 +112,28 @@ addEventListener('keydown', e => {
   if (e.key === '[' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); flipMenu(); return; }
   if ((e.key === 'k' && (e.ctrlKey || e.metaKey)) || (e.key === '/' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey)) { e.preventDefault(); search(); }
 });
+let baseTitle = 'Print Bench';
+/** While something prints, the browser tab shows how far it is and how long is left, so it can be followed from another tab. */
+function tabTitle(p) {
+  const on = app.data.printers.filter(x => ['printing', 'paused'].includes(x.status.state));
+  const x = (p && on.includes(p) && p) || [...on].sort((a, b) => (a.status.remaining ?? 1e9) - (b.status.remaining ?? 1e9))[0];
+  if (!x) return baseTitle;
+  const pct = Math.round(x.status.progress || 0), left = x.status.remaining > 0 ? ` · ${time(x.status.remaining)} left` : '';
+  return `${x.status.state === 'paused' ? 'Paused' : `${pct}%`}${left}${on.length > 1 && !p ? ` (+${on.length - 1})` : ''} · ${baseTitle}`;
+}
 function drawHead(p) {
   const page = PAGES[tab], pr = tab === 'projects' && app.data.projects.find(x => x.id === only), title = p?.name || pr?.name || page.label, sub = p ? app.data.models[p.model].name : pr ? pr.customer || 'Project' : summary(), key = JSON.stringify([tab, only, title, app.data.printers.map(x => [x.id, x.name]), app.data.spools.length > 0]);
   // The text changes every minute while printing. Buttons are left alone then, so nobody loses their place.
   if (key !== headKey) {
     headKey = key;
-    document.title = `${title} · Print Bench`;
+    baseTitle = `${title} · Print Bench`;
     const all = app.data.printers, at = p ? all.findIndex(x => x.id === p.id) : 0, hop = (pic, word, by) => { const to = all[(at + by + all.length) % all.length]; return iconButton(pic, `${word}: ${to.name}`, () => app.go(`printer/${to.id}`), { small: true, cls: 'bare' }); };
     $('#title').replaceChildren(...[(p || pr) && iconButton('back', p ? 'Back to printers' : 'Back to projects', () => app.go(p ? 'printers' : 'projects'), { small: true }), p && all.length > 1 && [hop('left', 'Previous printer', -1), hop('right', 'Next printer', 1)], h('div', { class: 'grow' }, h('h1', null, title), h('p', { class: 'dim', id: 'sub' }))].flat().filter(Boolean));
     $('#actions').replaceChildren(...[...(p || pr ? [] : [tab === 'printers' && app.data.printers.length > 1 && iconButton('all', 'All printers', allDialog), tab === 'filament' && app.data.spools.length > 0 && iconButton('label', 'Labels', () => labelDialog(app.data.spools)),
       page.add && (runs() || (tab === 'files' && app.me.role === 'member')) && (!page.admin || app.me.admin) && iconButton('plus', page.add[0], page.add[1], { cls: 'primary' })])].filter(Boolean));
   }
   if ($('#sub').textContent !== sub) $('#sub').textContent = sub;
+  const t = tabTitle(p); if (document.title !== t) document.title = t;
 }
 
 // ---- drawing. Only what changed is replaced, and never in the middle of a click or while something is being filled in.

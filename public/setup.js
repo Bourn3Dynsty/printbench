@@ -43,10 +43,11 @@ function printingCard() {
   return h('form', { class: 'panel', 'aria-label': 'Heat and pictures', onsubmit: async e => {
     e.preventDefault();
     const d = new FormData(e.target);
-    try { await api('POST', '/api/prefs', { heatOff: +d.get('heatOff'), film: !!d.get('film') }); toast('Saved'); } catch (x) { toast(x.message); }
+    try { await api('POST', '/api/prefs', { heatOff: +d.get('heatOff'), film: !!d.get('film'), camLight: !!d.get('camLight') }); toast('Saved'); } catch (x) { toast(x.message); }
   } }, h('h2', null, 'Heat and pictures'),
   field('Turn forgotten heat off after', select('heatOff', [[15, '15 minutes'], [30, '30 minutes'], [60, '1 hour'], [120, '2 hours']], prefs.heatOff), 'For heat turned on here while nothing is printing.'),
   h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'film', checked: prefs.film }), h('span', null, 'Make a timelapse of every print', h('small', { class: 'dim', style: 'display:block' }, 'Print Bench takes a picture from time to time while printing. The last 100 are kept and show up under History.'))),
+  h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'camLight', checked: !!prefs.camLight }), h('span', null, 'Turn the chamber light on while a camera is open', h('small', { class: 'dim', style: 'display:block' }, 'So the picture is never dark. It goes off again when nobody watches, if it was off before.'))),
   h('div', null, h('button', null, 'Save')));
 }
 

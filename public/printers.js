@@ -1,5 +1,5 @@
 // The printers page: filter by state, cards or a list, and actions on the ones you pick.
-import { h, act, ask, select } from './ui.js';
+import { h, act, ask, select, api } from './ui.js';
 import { app, time, clock, ACTIVE, READY, isFree, lookOf, doingOf, icon, iconButton, stateOf, control, choices, thumb, plateOf } from './common.js';
 import { keptView, camOpen, toggleCam } from './live.js';
 import { problems, progressView, faceView, nextView, allTags } from './jobs.js';
@@ -16,6 +16,7 @@ function card(p) {
   return h('article', { class: `card printer is-${lookOf(p)}`, 'aria-label': p.name },
     h('div', { class: 'row head' }, stateOf(p), h('span', { class: 'grow' }),
       s.online && shown.length > 0 && h('ul', { class: 'reels', 'aria-label': 'Filament' }, shown.slice(0, 5).map(x => h('li', { title: [x.label, x.name || x.type, x.remain !== null && `${x.remain}%`].filter(Boolean).join(', ') }, h('span', { class: x.loaded ? 'reel loaded' : 'reel', color: x.color }), h('span', { class: 'sr' }, `${x.label}: ${x.type}`))), shown.length > 5 && h('li', { class: 'small dim' }, `+${shown.length - 5}`)),
+      p.plug?.reached && p.plug.on === false && iconButton('power', `Turn ${p.name} on`, act(() => api('POST', `/api/printers/${p.id}/power`, { on: true })), { small: true, cls: 'bare' }),
       s.online && typeof s.light === 'boolean' && iconButton('light', s.light ? 'Turn light off' : 'Turn light on', control(p, 'light', !s.light), { small: true, cls: 'bare', 'aria-pressed': s.light ? 'true' : 'false' }),
       s.online && iconButton('cameras', camOpen(p) ? 'Hide camera' : 'Show camera', () => { toggleCam(p); app.render(true); }, { small: true, cls: 'bare', 'aria-pressed': camOpen(p) ? 'true' : 'false' }),
       iconButton('setup', `Control ${p.name}`, open, { small: true, cls: 'bare' })),

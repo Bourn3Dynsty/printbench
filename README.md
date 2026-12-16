@@ -12,6 +12,15 @@ The setup it is made for: **the server** runs Print Bench day and night and look
 - **Models:** slicing a model has *Print when it is sliced* switched on, so the print sheet opens as soon as the slicer is done.
 - **MakerWorld print profiles:** in Files, Find models, open a model and press **Print** next to a print profile made for your printer. Print Bench fetches it with your Bambu Lab sign-in (Settings, Bambu Lab account), the way Bambu Handy does, saves it under Files in the folder MakerWorld, and opens the print sheet. A profile that is not sliced yet goes through the slicer first. Your password goes to Bambu Lab once and is never kept; only the sign-in Bambu Lab returns is kept, in the data folder.
 
+## Smart plugs, metrics and other helpers
+
+- **Smart plugs:** on a printer's page, Maintenance, **Smart plug**. Tasmota and Shelly plugs on your home network (no cloud). The Power panel turns the printer on or off and shows what it draws. It can turn the printer off a set time after a print, only once the nozzle and bed are below 45 °C, and never while it prints. An offline printer with a plug gets a power button on its card.
+- **Maintenance** can be due after a number of prints or kilograms of filament, as well as print hours and days.
+- **Browser tab:** shows the progress and time left of what is printing.
+- **Queue:** **Copy** in a queued print's Edit window adds the same print again.
+- **Camera light:** Settings, *Turn the chamber light on while a camera is open*.
+- **Prometheus:** `/metrics` gives temperatures, progress, plug power and print totals. Signed-in browsers can open it; for a scraper, put `PRINT_BENCH_METRICS_TOKEN=<a long random word>` in `.env` next to `compose.yaml` and have it send `Authorization: Bearer <that word>`.
+
 ## Run it on a home server with Docker
 
 You need Docker with the Compose plugin and git on a machine on the same network as the printers. Get the code onto it with git (or copy this folder, leaving out `node_modules` and `data`):

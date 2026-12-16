@@ -18,6 +18,7 @@ import { linkSidecar } from './lib/sidecar.js';
 import { Meanings } from './lib/meanings.js';
 import { Firmware } from './lib/firmware.js';
 import { MakerWorld } from './lib/makerworld.js';
+import { metricsText, metricsAllowed } from './lib/metrics.js';
 import { BambuCloud } from './lib/bambucloud.js';
 import { Stores, orderPlan } from './lib/stores.js';
 import { downloadsFolder } from './lib/downloads.js';
@@ -157,7 +158,7 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
       if (method === 'DELETE' && what === 'ask' && ['ask', 'wish'].includes(a)) { manager.friendTakeBack(friend, a, Number(b2)); return json(res, 200, { ok: true }); }
       return json(res, 404, { error: 'Not found' });
     }
-    if (method === 'GET' && !pathname.startsWith('/api/')) { // the page itself holds nothing private
+    if (method === 'GET' && !pathname.startsWith('/api/') && pathname !== '/metrics') { // the page itself holds nothing private
       const file = STATIC.get(pathname === '/' ? '/index.html' : /^\/f\/[\w-]+$/.test(pathname) ? '/friend.html' : pathname);
       if (!file) return json(res, 404, { error: 'Not found' });
       if (req.headers['if-none-match'] === file.etag) { res.writeHead(304, { ETag: file.etag, 'Cache-Control': 'no-cache' }); return res.end(); }
@@ -181,6 +182,11 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
       const fresh = await access.signIn(b.password, deviceName(req.headers['user-agent']), pathname === '/api/first' ? '' : b.person);
       manager.note(String(b.person || '').trim() || 'Owner', `Signed in on ${deviceName(req.headers['user-agent'])}`);
       return json(res, 200, { ok: true }, { 'Set-Cookie': `${jar}=${fresh}; Path=/; Max-Age=${90 * 86400}; ${flags}` });
+    }
+    if (method === 'GET' && pathname === '/metrics') {
+      if (!local && !session && !metricsAllowed(req.headers.authorization)) { res.writeHead(401, { 'Content-Type': 'text/plain', 'WWW-Authenticate': 'Bearer' }); return res.end('Set PRINT_BENCH_METRICS_TOKEN on the server and send it as a Bearer token.\n'); }
+      res.writeHead(200, { 'Content-Type': 'text/plain; version=0.0.4; charset=utf-8', 'Cache-Control': 'no-store' });
+      return res.end(metricsText(manager));
     }
     if (!local && !session) return json(res, 401, { error: 'Sign in first.', signIn: true });
 
@@ -389,6 +395,8 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
       if (is('POST', 'printers', 'fetch')) return json(res, 200, { id: await manager.fetchKept(id, b.name) });
       if (is('POST', 'printers', 'drop')) { await manager.dropKept(id, b.name); return ok(); }
       if (is('POST', 'printers', 'control')) { await manager.control(id, b.action, b.value); return ok(); }
+      if (is('POST', 'printers', 'plug')) { onlyHere(); await manager.savePlug(id, b); return ok(); }
+      if (is('POST', 'printers', 'power')) { await manager.switchPlug(id, !!b.on); return ok(); }
       if (at('POST', '/api/jobs/many')) return json(res, 200, manager.startMany(b, session?.person || ''));
       if (is('POST', 'asks')) { manager.answerAsk(id, b); return ok(); }
       if (is('POST', 'wishes')) { manager.answerWish(id, b); return ok(); }

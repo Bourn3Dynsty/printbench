@@ -6,10 +6,10 @@ import { app, iconButton, icon, table, stateOf } from './common.js';
 
 // Starting points only. The maker's own guide decides.
 const COMMON = [['Clean the build plate', 25, null], ['Empty the purge waste', 30, null], ['Clean the nozzle and check for wear', 150, null], ['Clean and grease the rails', 300, 90], ['Check the belts', 500, 180], ['Check the air filter', null, 90]];
-const often = c => [c.hours && `every ${c.hours} print hours`, c.days && `every ${c.days} days`].filter(Boolean).join(' or ');
+const often = c => [c.hours && `every ${c.hours} print hours`, c.days && `every ${c.days} days`, c.prints && `every ${c.prints} prints`, c.grams && `every ${c.grams / 1000} kg of filament`].filter(Boolean).join(' or ');
 const soon = c => {
   if (c.due) return 'Due now';
-  const left = [c.hours && `${Math.max(0, Math.round(c.hours - c.used))} print hours`, c.days && `${Math.max(1, Math.ceil(c.days - (Date.now() - c.since) / 864e5))} days`].filter(Boolean);
+  const left = [c.hours && `${Math.max(0, Math.round(c.hours - c.used))} print hours`, c.days && `${Math.max(1, Math.ceil(c.days - (Date.now() - c.since) / 864e5))} days`, c.prints && `${Math.max(1, c.prints - c.printed)} prints`, c.grams && `${Math.max(0.1, Math.round((c.grams - c.spent) / 100) / 10)} kg`].filter(Boolean);
   return `Due in ${left.join(' or ')}`;
 };
 
@@ -19,8 +19,10 @@ export const outDialog = p => (p.is_out ? act(() => api('POST', `/api/printers/$
 function taskDialog(p, c) {
   const n = (name, value) => h('input', { name, type: 'number', min: '1', max: '10000', inputmode: 'numeric', value: value ? String(value) : '' });
   open(c ? 'Edit task' : `New task for ${p.name}`, [field('What needs doing', h('input', { name: 'name', required: true, maxlength: '60', value: c?.name || '' })),
-    h('div', { class: 'pair' }, field('Every (print hours)', n('hours', c?.hours)), field('Every (days)', n('days', c?.days))), h('p', { class: 'dim small' }, 'Fill in one or both. It is due at whichever comes first.')],
-  c ? 'Save' : 'Add task', d => api('POST', `/api/care${c ? '/' + c.id : ''}`, { printerId: p.id, name: d.get('name'), hours: +d.get('hours') || null, days: +d.get('days') || null }),
+    h('div', { class: 'pair' }, field('Every (print hours)', n('hours', c?.hours)), field('Every (days)', n('days', c?.days))),
+    h('div', { class: 'pair' }, field('Every (prints)', n('prints', c?.prints)), field('Every (kg of filament)', h('input', { name: 'kg', type: 'number', min: '0.1', max: '1000', step: '0.1', inputmode: 'decimal', value: c?.grams ? String(c.grams / 1000) : '' }))),
+    h('p', { class: 'dim small' }, 'Fill in one or more. It is due at whichever comes first.')],
+  c ? 'Save' : 'Add task', d => api('POST', `/api/care${c ? '/' + c.id : ''}`, { printerId: p.id, name: d.get('name'), hours: +d.get('hours') || null, days: +d.get('days') || null, prints: +d.get('prints') || null, kg: +d.get('kg') || null }),
   c && h('button', { type: 'button', class: 'danger', onclick: () => ask(`Delete "${c.name}"?`, 'What was already done stays in the log.', 'Delete task', () => api('DELETE', `/api/care/${c.id}`)) }, 'Delete'));
 }
 function commonDialog(p) {

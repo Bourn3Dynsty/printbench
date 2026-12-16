@@ -22,6 +22,7 @@ services:
       PRINT_BENCH_SLICER_LINK: /link
       # PRINT_BENCH_SLICER_SEES: http://print-bench:8484   # when not using network_mode: host, also for the slicer below
       # PRINT_BENCH_NETWORK: 192.168.1.0/24   # where to look for printers when not using network_mode: host
+      PRINT_BENCH_METRICS_TOKEN: ${PRINT_BENCH_METRICS_TOKEN:-}   # for Prometheus at /metrics: put a long random word in .env
 
     volumes:
       - data:/data                   # printers, files, history and the daily copies
