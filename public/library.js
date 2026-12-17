@@ -12,6 +12,7 @@ import { modelCard } from './programs.js';
 import { finderPage } from './finder.js';
 import { offerButton } from './friendlinks.js';
 import { sliceStrip, printSheet } from './slicer.js';
+import { compareDialog } from './compare.js';
 
 export const find = (label, value, oninput) => h('div', { class: 'find' }, icon('search'), h('input', { type: 'search', 'aria-label': label, placeholder: label, value, oninput: e => oninput(e.target.value), autocomplete: 'off' }));
 const has = (text, q) => q.toLowerCase().split(/\s+/).filter(Boolean).every(w => text.toLowerCase().includes(w));
@@ -26,9 +27,11 @@ const folderDialog = f => open('Move to a folder', [h('p', { class: 'dim' }, f.n
 const fileCost = f => { const { prefs } = app.data; if (!priced(prefs)) return ''; const printer = fitting(f)[0]?.id, t = f.meta.plates.reduce((a, p) => a + costs(prefs, { grams: p.grams, seconds: p.seconds, printer }).total, 0); return t > 0 ? `about ${money(prefs, t)}` : ''; };
 const moreDialog = f => show(f.name, h('div', { class: 'stack' }, [fitting(f).length > 1 && ['all', 'Print on several printers', () => manyDialog(f)], ['projects', 'Add to a project', () => partDialog(null, f)], ['files', 'Move to a folder', () => folderDialog(f)],
   ['trash', 'Delete', () => ask(`Delete ${f.name}?`, 'It is removed from this app. Copies already on a printer stay there.', 'Delete file', () => api('DELETE', `/api/files/${f.id}`))]].filter(Boolean).map(([pic, t, fn]) => h('button', { class: 'line', onclick: fn }, h('span', { class: 'row' }, icon(pic), t))), app.me.admin && offerButton(f)), h('button', { onclick: () => dialog.close() }, 'Cancel'));
+/** The same file, added before this one. */
+const twinOf = f => f.hash && app.data.files.find(x => x.hash === f.hash && x.id < f.id);
 function fileCard(f) {
   const p = f.meta.plates[0];
-  return h('article', { class: 'card file' }, h('span', { class: 'kind' }, /\.3mf$/i.test(f.name) ? '3MF' : 'G-code'), thumb(f.id, p.index, p.thumb), h('section', { class: 'stack' }, h('h3', null, f.name, f.offer ? h('span', { class: 'tag' }, 'On the menu') : ''),
+  return h('article', { class: 'card file' }, h('span', { class: 'kind' }, /\.3mf$/i.test(f.name) ? '3MF' : 'G-code'), thumb(f.id, p.index, p.thumb), h('section', { class: 'stack' }, h('h3', null, f.name, f.offer ? h('span', { class: 'tag' }, 'On the menu') : '', twinOf(f) && h('span', { class: 'tag', title: `The same file as ${twinOf(f).name}${twinOf(f).folder ? ` in ${twinOf(f).folder}` : ''}, added earlier. You can delete this copy.` }, 'Copy')),
     h('p', { class: 'dim small' }, [f.meta.printerModel || f.meta.machine || 'Printer not stated', f.meta.slicer, f.meta.plates.length > 1 ? `${f.meta.plates.length} plates` : [p.seconds && time(p.seconds), p.grams && grams(p.grams)].filter(Boolean).join(', '), fileCost(f)].filter(Boolean).join(' · ')),
     h('div', { class: 'row between' }, h('div', null, p.filaments.map(x => h('span', { class: 'chip' }, h('span', { class: 'dot', color: x.color }), x.type || 'Filament'))), f.folder && files.folder === null && h('span', { class: 'dim small clip' }, f.folder)),
     h('div', { class: 'row' }, asks() ? h('button', { class: 'primary grow', onclick: () => queueDialog(f) }, 'Ask for a print') : [h('button', { class: 'primary grow', onclick: () => printSheet(f) }, icon('play'), 'Print'), h('button', { class: 'grow', onclick: () => queueDialog(f) }, 'Queue')], iconButton('layers', `Look inside ${f.name}`, () => lookDialog(f), { small: true }), !asks() && iconButton('more', `More for ${f.name}`, () => moreDialog(f), { small: true }))));
@@ -104,16 +107,20 @@ export function jobDialog(j) {
 export function historyPage() {
   const all = app.data.history;
   if (!all.length) return h('div', { class: 'empty' }, icon('history'), h('h2', null, 'No prints yet'), h('p', { class: 'dim' }, 'Finished prints show up here, including ones started from a slicer or on the printer.'));
-  const body = h('div', { class: 'sheetwrap' }), paid = all.some(j => j.cost > 0);
+  const body = h('div', { class: 'sheetwrap' }), paid = all.some(j => j.cost > 0), picked = log.picked ??= new Set();
+  for (const id of picked) if (!all.some(j => j.id === id)) picked.delete(id);
+  const compare = h('button', { title: 'Tick 2 to 5 prints to see them side by side', onclick: () => compareDialog(all.filter(j => picked.has(j.id))) }, 'Compare');
   const draw = () => {
     const shown = all.filter(j => (!log.status || j.status === log.status) && (!log.printer || j.printer_id === log.printer) && has(`${j.name} ${j.printer} ${j.reason} ${j.remark} ${j.who} ${j.asked}`, log.q));
-    body.replaceChildren(shown.length ? table(['Print', 'Printer', 'Result', 'Finished', 'Took:num', 'Filament:num', ...(paid ? ['Cost:num'] : [])], shown.map(j => [
+    const pickBox = j => h('input', { type: 'checkbox', 'aria-label': `Compare ${j.name}`, checked: picked.has(j.id), disabled: !picked.has(j.id) && picked.size >= 5, onchange: e => { if (e.target.checked) picked.add(j.id); else picked.delete(j.id); draw(); } });
+    compare.disabled = picked.size < 2; compare.textContent = picked.size ? `Compare ${picked.size}` : 'Compare';
+    body.replaceChildren(shown.length ? table([':pick', 'Print', 'Printer', 'Result', 'Finished', 'Took:num', 'Filament:num', ...(paid ? ['Cost:num'] : [])], shown.map(j => [pickBox(j),
       h('span', { class: 'named' }, j.film > 0 && h('img', { src: `/api/jobs/${j.id}/photo`, alt: '', loading: 'lazy' }), h('button', { class: 'title', onclick: () => jobDialog(j) }, j.name, j.film === 2 && icon('film'))), j.printer, h('span', null, resultOf(j), j.reason && h('span', { class: 'dim small' }, ` ${j.reason}`)), when(j.ended), time((j.ended - j.started) / 1000), j.grams ? grams(j.grams * j.progress / 100) : '', ...(paid ? [j.cost > 0 ? money(app.data.prefs, j.cost) : ''] : [])])) : h('p', { class: 'dim pad1' }, 'No print matches that.'));
   };
   draw();
   return [h('div', { class: 'tools' }, find('Search prints', log.q, v => { log.q = v; draw(); }),
     select('status', [['', 'Every result'], ['done', 'Finished'], ['failed', 'Failed'], ['cancelled', 'Cancelled'], ['unknown', 'Lost track']], log.status, { 'aria-label': 'Result', onchange: e => { log.status = e.target.value; draw(); } }),
-    app.data.printers.length > 1 && select('printer', [[0, 'All printers'], ...app.data.printers.map(p => [p.id, p.name])], log.printer, { 'aria-label': 'Printer', onchange: e => { log.printer = +e.target.value; draw(); } })),
+    app.data.printers.length > 1 && select('printer', [[0, 'All printers'], ...app.data.printers.map(p => [p.id, p.name])], log.printer, { 'aria-label': 'Printer', onchange: e => { log.printer = +e.target.value; draw(); } }), compare),
   body, all.length >= 200 && h('p', { class: 'dim small' }, 'The last 200 prints are listed. Statistics counts all of them.')].filter(Boolean);
 }
 

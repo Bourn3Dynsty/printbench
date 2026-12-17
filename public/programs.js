@@ -88,6 +88,8 @@ export const loadSlicers = () => (app.me.local ? api('GET', '/api/slicers').then
 // The slicers within reach: on this PC, or on a desktop connected to the server.
 const reach = () => [...here.map(x => ({ ...x, pick: x.id })), ...(['owner', 'operator'].includes(app.me.role) ? app.data.desktops : []).flatMap(d => d.slicers.map(x => ({ ...x, pick: `${d.id}:${x.id}`, desk: d })))];
 const usual = () => reach().find(x => x.pick === last());
+/** Open in slicer, from elsewhere in the app: the slicer you used last, or the choice. */
+export const openShape = s => (usual() ? launch(s, usual())({ currentTarget: {} }) : openDialog(s));
 const called = x => (x.desk ? `${x.name} on ${x.desk.name}` : x.name);
 const launch = (s, x) => act(async () => {
   if (dialog.open) dialog.close();

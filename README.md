@@ -25,7 +25,7 @@ The setup it is made for: **the server** runs Print Bench day and night and look
 - **Share to Print Bench (Android):** add Print Bench to the home screen, then use the phone's Share button on a 3MF, G-code or STL file (Files app, Downloads, a chat) or on a MakerWorld model (MakerWorld app or browser) and choose Print Bench. A sliced file opens the print sheet, a model opens the slicer with *Print when it is sliced* on, and a MakerWorld link opens its print profiles. iPhones don't let web apps receive shares yet: use Add files there.
 - **Add files on a phone** goes on to the print sheet (or the slicer for a model) by itself.
 - **Print again** in History opens the print sheet for the same plate; **Queue again** puts it in the queue. Prints started from the slicer or the printer are matched to a file of the same name.
-- **MakerWorld print profiles:** in Files, Find models, open a model and press **Print** next to a print profile made for your printer. Print Bench fetches it with your Bambu Lab sign-in (Settings, Bambu Lab account), the way Bambu Handy does, saves it under Files in the folder MakerWorld, and opens the print sheet. A profile that is not sliced yet goes through the slicer first. Your password goes to Bambu Lab once and is never kept; only the sign-in Bambu Lab returns is kept, in the data folder.
+- **MakerWorld print profiles:** in Files, Find models, open a model and press **Print** next to a print profile made for your printer. Print Bench fetches it with your Bambu Lab sign-in (Settings, Bambu Lab account), the way Bambu Handy does, saves it under Files in the folder MakerWorld, and opens the print sheet. A profile that is not sliced yet goes through the slicer first. **Save** only puts it in Files (choose another folder above the list), **Save all** fetches every profile one after the other, and a profile already in Files shows *In Files* and is never fetched twice; a model then has **Open in slicer**. **Recent from MakerWorld** at the top of Find models lists the last ten, with links to Files, your slicer and the model's page. A link with `#profileId-…` puts that profile at the top. Print Bench first asks for the file the way Bambu Handy does, and falls back to the older download address. If Bambu Lab asks to check that you are not a robot, which only a browser can answer, download the file on MakerWorld meanwhile; it usually clears within a few hours. The sign-in lasts about 90 days; when it runs out, the model's page says so and offers to sign in again. Your password goes to Bambu Lab once and is never kept; only the sign-in Bambu Lab returns is kept, in the data folder.
 
 ## Smart plugs, metrics and other helpers
 
@@ -38,6 +38,7 @@ The setup it is made for: **the server** runs Print Bench day and night and look
 - **WLED status light:** on a printer's page, Maintenance, **Status light**. Blue fills up with the progress while it prints, yellow when paused, green when done, red when it needs you.
 - **Energy:** with a smart plug, each print's electricity is measured and used for its cost, and Statistics shows the kWh.
 - **Alerts** about a print say who sent it; queue cards show the filament types.
+- **Order on Amazon in one step:** on a spool's menu (Filament) or next to a filament that is running low (Shop, Worth ordering), **Order on Amazon** puts the Amazon product you saved for it straight into your Amazon cart, or searches Amazon for that brand, material and color when none is saved yet.
 - **Ordering:** Shop, Order everything. Polymaker (and Snapmaker) items go into one filled cart on their own site, Amazon items into one Amazon cart (sign in to Amazon in that browser first), and Bambu Lab items open one page at a time, since Bambu's store takes no filled cart link. A pasted Amazon share link (amzn.to, a.co) or a Polymaker page with a colour chosen joins the right cart by itself. Nothing is bought until you check out on the shop's site.
 - **More alerts:** Pushover (with a sound) and Gotify, next to texts, Discord, Slack and ntfy.
 - **Statistics:** success by material and by the time of day a print started.
@@ -266,7 +267,7 @@ Sliced files and models saved there are moved to **Files**. A folder inside it b
 
 ### Models
 
-**Files**, **Find models** shows MakerWorld inside the app: search, look at the pictures and print profiles, then open the model there to download it, because MakerWorld only gives files to people who are signed in. This uses the same pages your browser does, not an official connection, so it can stop working when MakerWorld changes. **Other sites** searches Snapmaker Space, Printables, Thangs and Thingiverse in your browser. With **Add my downloads by itself** on, models you download on the PC that runs Print Bench are copied in on their own, also out of zip files. Your Downloads folder is not changed, and files from before you turned it on are left out. With Docker, this works for the downloads of a connected desktop.
+**Files**, **Find models** shows MakerWorld inside the app: search, look at the pictures and print profiles, then open the model there to download it, because MakerWorld only gives files to people who are signed in. This uses the same pages your browser does, not an official connection, so it can stop working when MakerWorld changes. **Other sites** searches Snapmaker Space, Printables, Thangs and Thingiverse in your browser. With **Add my downloads by itself** on, models you download on the PC that runs Print Bench are copied in on their own, also out of zip files. Turn on **Move them out of Downloads** and each file, once added, moves to `Print Bench\From Downloads` in your user folder, so Downloads stays tidy (nothing is deleted). Files from before you turned it on are left out until you press **Also add the models already in Downloads**. With Docker, this works for the downloads of a connected desktop (Print Bench Desktop; download it again from Settings to get moving).
 
 Add `.stl`, `.3mf`, `.step` or `.obj` files under **Files**, **Models**. On the Windows PC that runs Print Bench, or with a connected desktop, **Open in slicer** starts Bambu Studio, OrcaSlicer, Snapmaker Orca, PrusaSlicer or Cura with a copy of the model, whichever are installed. It remembers your choice, and the arrow next to it picks another. Without either, it hands the model to OrcaSlicer, Cura or (3MF only) Bambu Studio there, through a link that works for ten minutes.
 
@@ -315,6 +316,10 @@ When you start a print, you can choose **At a set time**, up to two days ahead. 
 - nothing was printed on that printer, and no filament changed, since you confirmed
 
 Otherwise the print stays in the queue with the reason, and you get an alert. The heaters switch on with nobody there, so only use this where you would also leave a print running alone.
+
+### Reserve a printer
+
+On a printer's page, **Maintenance**, **Reserve** keeps it for one person for an hour up to three days, with a note. Its card shows who it is kept for, the queue suggests other printers first, and anyone else is asked before starting a print on it. It ends by itself, or with **End reservation**.
 
 ## Overview and wall screen
 
@@ -410,6 +415,8 @@ Give each printer tasks that come due after a number of print hours, days, or wh
 
 Open a print under **History** to correct its result or say why it failed. Statistics adds the reasons up.
 
+**Compare prints:** under **History**, tick 2 to 5 prints and press **Compare** to see them side by side: result, printer, who started it, how long it took, filament, cost, energy, printer errors, and the slicer settings of each file (layer height, temperatures, plate, walls, infill, speeds, supports and more). Rows that differ are highlighted, and **Only what differs** hides the rest. Useful to see what changed between the print that worked and the one that didn't.
+
 **Filament trends** show, for each material, how much went into prints and whether that is going up or down compared with the time before, how many of those prints finished, how much went into prints that failed or were cancelled, what it cost, and how many days what you have on hand lasts at the pace of the last 30 days.
 
 **AI advice:** with the Anthropic API key from the Shop page, open a print under **History** and press **Ask the AI why it failed** (or how to improve a print that finished), with an optional question. Claude gets the printer, the result and where it stopped, what the printer reported, the filament and spool (and when it was dried), the key slicer settings of the file, how this printer did lately and the last camera picture, and answers with likely causes, steps to try and slicer settings to change. With **After a failed print, ask the AI** on (in the AI settings), this happens by itself and the advice is sent as an alert or text, at most 10 times a day. One answer costs roughly 2 to 8 US cents. Check the advice against what you see; it can be wrong.
@@ -417,6 +424,18 @@ Open a print under **History** to correct its result or say why it failed. Stati
 It counts prints Print Bench saw end. Prints started from a slicer count too, but their filament use is often unknown, and the page says how many of those there are. A stopped print counts for the share it finished, so the weight is an estimate.
 
 ## Track your filament
+
+### Spoolman
+
+If you run [Spoolman](https://github.com/Donkie/Spoolman), choose **Connect Spoolman** at the top of **Filament**, type its address (for example `http://192.168.1.50:7912`; a key only if a proxy in front of it asks for one), press **Test connection** and save. Print Bench's own spool list carries on beside it.
+
+- **Bambu Lab spools** are found in Spoolman by the tag the AMS reads (kept in a Spoolman field called *tag*, which Print Bench adds the first time). A new one is added by itself, as a Bambu Lab filament of that material and color, unless you turn **Add new Bambu Lab spools by itself** off; then it is listed under *Left out* with **Add to Spoolman**.
+- **Other spools** have no tag, so put the Spoolman spool in the slot yourself with **Assign**.
+- **Sync** runs every minute and when a print ends (or only when you press **Sync**). It sets each spool's location to `Printer - AMS A Slot 1`, and its weight from the AMS's percentage unless you turn on **Keep Spoolman's weights**. A weight within the printer's 1% step is left alone. A slot that empties lets its spool go, except while printing.
+- **When a print ends**, what each filament used, from the sliced file, is taken off the spool in its slot. A failed or stopped print counts the share it got through, unless you turn that off. This covers prints started from Print Bench, where it knows which slot fed which filament. Spoolman has to be running then: if it can't be reached, that print's use is not sent later, and the Spoolman panel says which spools to correct.
+- **Open in Spoolman** opens a spool's own page there.
+
+Tested against a stand-in for Spoolman's API, not a real Spoolman.
 
 Under **Filament**, choose **Add spool**, then pick the brand, material and color. The list has about 6,600 filaments from 87 brands, including Bambu Lab, Snapmaker, Polymaker, eSun, Sunlu, Prusament and Overture. It fills in the name, color, weight and suggested temperatures. If yours isn't there, choose **It's not listed** and type it in.
 
@@ -462,13 +481,16 @@ The list comes from [SpoolmanDB](https://github.com/Donkie/SpoolmanDB), which vo
 
 The H2C and H3C need a USB stick in them to be started from here, because that is where the file goes. Before it starts, Print Bench asks the printer which nozzles it has and refuses if they don't match the file. If it isn't sure, it only sends the file and tells you to start it on the printer's screen. Turn on LAN mode with Developer Mode on the printer, or it refuses commands.
 
-**What Bambu Handy has that this doesn't:** downloading from MakerWorld without opening its page, your MakerWorld account (likes, points, collections), and setting up a new printer.
+**What Bambu Handy has that this doesn't:** your MakerWorld account (likes, points, collections), and setting up a new printer.
 
-**What SimplyPrint has that this doesn't:** starting one print after another by itself, a 3D view to place and turn models before slicing, your own slicer profiles in the browser, its own AI failure detection (the Bambu printers' own detection can be switched on from here, where the printer reports it), staggered starts, limits per person, access to only some printers, reserving a printer, fields you make up yourself, a floor plan, NFC tags, two-step sign-in, email and SMS messages, and support for many more printer brands.
+**What SimplyPrint has that this doesn't:** starting one print after another by itself, a 3D view to place and turn models before slicing, your own slicer profiles in the browser, its own AI failure detection (the Bambu printers' own detection can be switched on from here, where the printer reports it), staggered starts, limits per person, access to only some printers, fields you make up yourself, a floor plan, NFC tags, two-step sign-in, email and SMS messages, and support for many more printer brands.
 
 ## Your own menu, photos and the activity log
 
-- **Settings**, **Look**, **Change the menu** picks the order of the pages, hides the ones you don't use and sets the page the app opens with. It is kept per device.
+- **Settings**, **Look**, **Change the menu** picks the order of the pages, hides the ones you don't use and sets the page the app opens with. Under **Your own links** you can add up to 8 links (Spoolman, Home Assistant, a NAS…) to the end of the menu; they open in a new tab. It is kept per device.
+- **Keyboard shortcuts** (press **?** to see them): **Ctrl K** or **/** searches, **1** to **9** open the pages in menu order, **,** opens Settings, **u** adds files, **[** makes the menu wide or narrow, and **←** **→** go to the previous or next printer on a printer's page.
+- **Settings**, **System** (owner only) shows the version, how long it has been running, memory, and how much room the database, files, timelapses and backups take and how much is free, with a warning under 2 GB. **Copy for a bug report** copies it without names, addresses or keys.
+- **The same file twice:** a file you add that is the same as one already in **Files** (even under another name) is pointed out when you add it, and its card is marked **Copy**, so you can delete it.
 - **Photo** on a printer's page puts your own picture in place of the drawing.
 - **Settings**, **Activity log** (owner only) shows who did what: prints, controls, files, people and settings. It keeps the last 5,000 entries and can be saved as a spreadsheet file. It never holds codes or passwords.
 

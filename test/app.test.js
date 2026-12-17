@@ -122,6 +122,15 @@ test('X1C: checks, sends, starts, follows and records a print', async () => {
   assert.equal((await start({ mapping: { 1: 0, 3: 1 }, confirm: ['bed'] })).body.confirm, 'material');
   assert.equal(x1.commands.length, 0);
 
+  // Reserved for someone else: asked first, and it ends by itself.
+  assert.match((await api('POST', `/api/printers/${X1}/hold`, { who: 'Sam', until: Date.now() - 1 })).body.error, /two weeks/);
+  assert.match((await api('POST', `/api/printers/${X1}/hold`, { who: '', until: Date.now() + 36e5 })).body.error, /who/);
+  assert.equal((await api('POST', `/api/printers/${X1}/hold`, { who: 'Sam', until: Date.now() + 36e5, note: 'School project' })).status, 200);
+  assert.deepEqual([m.snapshot().printers.find(p => p.id === X1).held.by, m.snapshot().printers.find(p => p.id === X1).held.note], ['Sam', 'School project']);
+  assert.equal((await start({ mapping: { 1: 0, 3: 2 }, confirm: ['bed'] })).body.confirm, 'held');
+  assert.equal(x1.commands.length, 0);
+  assert.equal((await api('POST', `/api/printers/${X1}/hold`, { until: 0 })).status, 200);
+  assert.equal(m.snapshot().printers.find(p => p.id === X1).held, null);
   assert.equal((await start({ mapping: { 1: 0, 3: 2 }, confirm: ['bed'] })).status, 200);
   await until(() => jobs(X1)[0]?.status === 'printing', 'print to start');
   const c = x1.commands.find(x => x.command === 'project_file');
@@ -1139,6 +1148,26 @@ test('downloads: new models come in by themselves, once, and the folder is left 
   for (const s of m.snapshot().shapes) m.deleteShape(s.id); m.downloadsDir = null;
 });
 
+test('downloads: older ones on request, and moved out of Downloads once added', async () => {
+  const box = path.join(dir, 'Downloads2'), kept = path.join(dir, 'PB', 'From Downloads'), stl = n => `solid ${n}\nendsolid ${n}\n`;
+  fs.mkdirSync(box); fs.writeFileSync(path.join(box, 'older.stl'), stl('older')); fs.writeFileSync(path.join(box, 'notes.pdf'), 'x');
+  m.downloadsDir = box; m.sendDir = path.join(dir, 'PB'); m.dlState = null; m.dlSeen = null;
+  const had = m.snapshot().shapes.length, t = Date.now() + 1000, step = async n => { await m.sweepDownloads(t + n); };
+  assert.equal((await api('POST', '/api/downloads', { on: true, move: true })).status, 200);
+  assert.equal(m.snapshot().downloads.move, true);
+  await step(0); await step(4000); assert.equal(m.snapshot().shapes.length, had); // older files wait to be asked for
+  assert.equal((await api('POST', '/api/downloads', { on: true, all: true })).status, 200);
+  assert.equal(m.snapshot().downloads.move, true); // still moving
+  await step(8000); await step(12000);
+  assert.ok(m.snapshot().shapes.some(s => s.name === 'older.stl'));
+  assert.deepEqual(fs.readdirSync(box), ['notes.pdf']); // the model left Downloads, the rest stays
+  fs.writeFileSync(path.join(kept, 'hook.stl'), 'kept from before'); fs.writeFileSync(path.join(box, 'hook.stl'), stl('hook')); // a name already taken there
+  await step(16000); await step(20000);
+  assert.deepEqual(fs.readdirSync(kept).sort(), ['hook (2).stl', 'hook.stl', 'older.stl']);
+  assert.equal(fs.readFileSync(path.join(kept, 'hook.stl'), 'utf8'), 'kept from before'); // nothing overwritten
+  await api('POST', '/api/downloads', { on: false }); for (const s of m.snapshot().shapes) m.deleteShape(s.id); m.downloadsDir = null; m.sendDir = undefined;
+});
+
 test('the watched folder: waits until a file is whole, takes it in, and leaves bad ones alone', async () => {
   const t = Date.now(), box = m.inboxDir, had = m.snapshot().files.length; fs.mkdirSync(path.join(box, 'Gifts'), { recursive: true });
   const a = path.join(box, 'Gifts', 'in.gcode'); fs.copyFileSync(path.join(dir, 'a.gcode'), a); fs.writeFileSync(path.join(box, 'bad.gcode.3mf'), 'nothing'); fs.writeFileSync(path.join(box, '.part.gcode'), 'G28'); fs.writeFileSync(path.join(box, 'notes.txt'), 'x');
@@ -1638,4 +1667,16 @@ test('MakerWorld: only plain words and their own pictures come through', async (
   await assert.rejects(w.search({ page: -1 }), /no such page/);
   await assert.rejects(new MakerWorld({ get: async () => { throw new Error('x'); } }).search({}), /can't be reached/);
   assert.equal(words('a&#60;b&lt;i&gt;'), 'a<b<i>');
+});
+
+test('the same file added twice is pointed out, and Settings says what Print Bench runs on', async () => {
+  const g = path.join(dir, 'twice.gcode'); makeGcode(g);
+  const one = (await upload(g, 'twice.gcode')).body, two = (await upload(g, 'twice again.gcode')).body;
+  assert.ok(two.same, 'the copy is pointed out');
+  assert.equal(m.file(one.id).hash, m.file(two.id).hash); assert.match(m.file(one.id).hash, /^[0-9a-f]{64}$/);
+  for (const f of [one, two]) assert.equal((await api('DELETE', `/api/files/${f.id}`)).status, 200);
+  const s = (await api('GET', '/api/system')).body;
+  assert.equal(s.version, JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url))).version);
+  assert.ok(s.counts.printers >= 2 && s.disk.database > 0 && s.memory > 0);
+  assert.equal(JSON.stringify(s).includes(dir), false, 'no folders in it');
 });

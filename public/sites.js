@@ -15,7 +15,7 @@ export async function printFromLink(link) {
   try { r = await api('POST', '/api/models/link', { link }); } catch (e) { return show('That did not work', h('p', { class: 'note' }, e.message), h('button', { onclick: () => dialog.close() }, 'Close')); }
   dialog.close();
   if (r.kind === 'file') return printArrived(r.added);
-  if (r.kind === 'makerworld') return openModel({ id: r.id, title: 'MakerWorld model' });
+  if (r.kind === 'makerworld') return openModel({ id: r.id, profile: r.profile || 0, title: 'MakerWorld model' });
   if (r.kind === 'printables') return printablesDialog({ id: r.id, title: 'Printables model' });
   show(`On ${r.site}`, h('div', { class: 'stack' }, h('p', null, `${r.site} doesn't let other programs fetch its files, so this one comes in by hand.`), h('p', { class: 'dim' }, BRING)),
     h('button', { onclick: () => dialog.close() }, 'Close'), h('a', { class: 'button primary', href: r.url, ...away }, `Open it on ${r.site}`));

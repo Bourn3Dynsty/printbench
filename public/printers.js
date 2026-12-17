@@ -1,6 +1,6 @@
 // The printers page: filter by state, cards or a list, and actions on the ones you pick.
 import { h, act, ask, select, api } from './ui.js';
-import { app, time, clock, ACTIVE, READY, isFree, lookOf, doingOf, icon, iconButton, stateOf, control, choices, thumb, plateOf } from './common.js';
+import { app, heldText, time, clock, ACTIVE, READY, isFree, lookOf, doingOf, icon, iconButton, stateOf, control, choices, thumb, plateOf } from './common.js';
 import { keptView, camOpen, toggleCam } from './live.js';
 import { problems, progressView, faceView, nextView, allTags } from './jobs.js';
 import { runOn, heatDialog, homeDialog, speedDialog } from './fleet.js';
@@ -25,7 +25,7 @@ function card(p) {
     h('section', { class: 'stack' },
       active ? progressView(p, true) : [faceView(p, true), s.doing && h('div', { class: 'jobname' }, doingOf(p)), s.online && !s.working && s.state !== 'error' && !p.is_out && nextView(p)],
       active && waiting > 0 && h('button', { class: 'link small', onclick: open }, `${waiting} more in the queue`),
-      p.is_out === 1 && p.out_note && h('p', { class: 'note' }, p.out_note), trouble,
+      p.is_out === 1 && p.out_note && h('p', { class: 'note' }, p.out_note), heldText(p) && h('p', { class: 'note held' }, heldText(p)), trouble,
       app.data.care.some(c => c.printer_id === p.id && c.due) && h('button', { class: 'link due small', onclick: () => app.go('care') }, icon('care'), 'Maintenance due')));
 }
 

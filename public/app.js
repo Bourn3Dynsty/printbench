@@ -1,5 +1,5 @@
 import { $, h, api, act, toast, show, dialog, hooks } from './ui.js';
-import { menuOrder, startPage } from './shop.js';
+import { menuOrder, startPage, menuLinks } from './shop.js';
 import { app, clock, grams, time, ACTIVE, icon, iconButton, stateOf, theme, control } from './common.js';
 import { bringLink } from './desk.js';
 import { phoneHint } from './phone.js';
@@ -80,9 +80,11 @@ function drawNav() {
   // Section labels over the menu, as long as each section's pages stay together.
   const groupOf = k => Object.entries(GROUPS).find(([, ks]) => ks.includes(k))?.[0] || '', seq = all.map(([k]) => groupOf(k)).filter((g, i, l) => g !== l[i - 1]), labels = seq.length === new Set(seq).size;
   $('nav').replaceChildren(...all.flatMap(([k, p], i) => [k === 'setup' && h('hr'), labels && groupOf(k) && groupOf(k) !== groupOf(all[i - 1]?.[0]) && h('p', { class: 'group extra', 'aria-hidden': 'true' }, groupOf(k)), h('button', { 'data-page': k, 'aria-current': k === here && 'page', title: p.label, class: PHONE.includes(k) ? '' : 'extra', onclick: () => app.go(k) }, icon(k), h('span', { class: 'name' }, p.label), h('span', { class: 'badge', hidden: true }))].filter(Boolean)),
+    ...menuLinks().map(([name, url]) => h('button', { class: 'extra', title: `${name} (opens in a new tab)`, onclick: () => window.open(url, '_blank', 'noopener') }, icon('right'), h('span', { class: 'name' }, name))),
     ...(app.me.admin ? [h('button', { class: 'extra', title: 'Add printer', onclick: addPrinter }, icon('plus'), h('span', { class: 'name' }, 'Add printer'))] : []),
     h('button', { class: 'more', 'aria-current': !PHONE.includes(here) && 'page', onclick: () => show('More', h('div', { class: 'stack' },
-      all.filter(([k]) => !PHONE.includes(k)).map(([k, p]) => h('button', { class: 'line', onclick: () => { dialog.close(); app.go(k); } }, h('span', { class: 'row' }, icon(k), p.label)))), h('button', { onclick: () => dialog.close() }, 'Close')) }, icon('more'), h('span', { class: 'name' }, 'More'), h('span', { class: 'badge', hidden: true })));
+      all.filter(([k]) => !PHONE.includes(k)).map(([k, p]) => h('button', { class: 'line', onclick: () => { dialog.close(); app.go(k); } }, h('span', { class: 'row' }, icon(k), p.label))),
+      menuLinks().map(([name, url]) => h('button', { class: 'line', onclick: () => { dialog.close(); window.open(url, '_blank', 'noopener'); } }, h('span', { class: 'row' }, icon('right'), name)))), h('button', { onclick: () => dialog.close() }, 'Close')) }, icon('more'), h('span', { class: 'name' }, 'More'), h('span', { class: 'badge', hidden: true })));
 }
 /** Makes the menu wide or just its pictures. What you pick is remembered on this device. */
 function flipMenu() {
@@ -107,14 +109,34 @@ let headKey = '';
 /** Everything the search box can do besides finding things. */
 const extras = () => [...Object.entries(PAGES).filter(([k]) => k !== 'care' || app.data.printers.length).map(([k, p]) => ({ pic: k === 'wall' ? 'full' : k, name: p.label, note: 'Page', go: k })),
   { pic: 'plus', name: 'Add files', note: 'Action', run: () => picker.click() }, { pic: 'plus', name: 'New project', note: 'Action', run: () => projectDialog() }, { pic: 'plus', name: 'Add spool', note: 'Action', run: () => spoolDialog(app.data) },
-  app.data.printers.length > 1 && { pic: 'all', name: 'Control all printers', note: 'Action', run: allDialog }].filter(Boolean);
+  app.data.printers.length > 1 && { pic: 'all', name: 'Control all printers', note: 'Action', run: allDialog }, { pic: 'more', name: 'Keyboard shortcuts', note: 'Help', run: () => keysDialog() }].filter(Boolean);
 const search = () => searchDialog(extras(), { file: f => queueDialog(f), job: j => jobDialog(j) });
 addEventListener('keydown', e => {
   if (!app.data || dialog.open) return;
   const typing = e.target.matches?.('input, select, textarea');
   if (e.key === '[' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); flipMenu(); return; }
-  if ((e.key === 'k' && (e.ctrlKey || e.metaKey)) || (e.key === '/' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey)) { e.preventDefault(); search(); }
+  if ((e.key === 'k' && (e.ctrlKey || e.metaKey)) || (e.key === '/' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey)) { e.preventDefault(); search(); return; }
+  if (typing || e.ctrlKey || e.metaKey || e.altKey || e.target.isContentEditable) return;
+  const pages = menuPages();
+  if (/^[1-9]$/.test(e.key) && pages[+e.key - 1]) { e.preventDefault(); app.go(pages[+e.key - 1][0]); }
+  else if (e.key === '?') { e.preventDefault(); keysDialog(); }
+  else if (e.key === 'u' && app.me.role !== 'viewer') { e.preventDefault(); picker.click(); }
+  else if (e.key === ',') { e.preventDefault(); app.go('setup'); }
+  else if (tab === 'printer' && app.data.printers.length > 1 && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+    const all = app.data.printers, at = all.findIndex(p => p.id === only), to = all[(at + (e.key === 'ArrowLeft' ? -1 : 1) + all.length) % all.length];
+    if (to) { e.preventDefault(); app.go(`printer/${to.id}`); }
+  }
 });
+/** The pages in menu order, for the number keys. */
+const menuPages = () => menuOrder(Object.entries(PAGES).filter(([, p]) => !p.hidden), tab).slice(0, 9);
+function keysDialog() {
+  const k = (keys, what) => h('tr', null, h('td', null, keys.map((x, i) => [i > 0 && ' or ', h('kbd', null, x)])), h('td', null, what));
+  show('Keyboard shortcuts', h('div', { class: 'tablewrap' }, h('table', { class: 'keys' }, h('tbody', null,
+    k(['Ctrl K', '/'], 'Search, and jump anywhere'), k(['?'], 'These shortcuts'),
+    menuPages().map(([, p], i) => k([String(i + 1)], p.label)),
+    k([','], 'Settings'), k(['u'], 'Add files'), k(['['], 'Menu wide or narrow'), k(['← →'], 'Previous or next printer, on a printer\'s page'), k(['Esc'], 'Close a window')))),
+  h('button', { class: 'primary', onclick: () => dialog.close() }, 'Close'));
+}
 let baseTitle = 'Print Bench';
 /** While something prints, the browser tab shows how far it is and how long is left, so it can be followed from another tab. */
 function tabTitle(p) {
@@ -165,7 +187,7 @@ function render(force) {
   if (tab === 'printer' && !p) { tab = 'printers'; only = 0; history.replaceState(null, '', '#printers'); }
   $('#notice').textContent = data.notice; $('#notice').hidden = !data.notice;
   const now = `${tab}/${only}`, page = PAGES[tab];
-  if (drawnTab !== now) { drawnTab = now; forgetViews(); drawn = new Map(); lastPage = ''; main.replaceChildren(); drawNav(); const wall = tab === 'wall'; if (document.body.classList.toggle('wall', wall) || !wall) stayAwake(wall); }
+  if (drawnTab !== now) { drawnTab = now; forgetViews(); drawn = new Map(); lastPage = ''; main.replaceChildren(); drawNav(); if (!matchMedia('(prefers-reduced-motion: reduce)').matches) main.animate?.([{ opacity: 0, translate: '0 6px' }, { opacity: 1, translate: '0 0' }], { duration: 200, easing: 'ease-out' }); const wall = tab === 'wall'; if (document.body.classList.toggle('wall', wall) || !wall) stayAwake(wall); }
   drawHead(p); drawBadges();
   const into = (parent, cls) => parent.querySelector(`:scope > .${cls.replaceAll(' ', '.')}`) || parent.appendChild(h('div', { class: cls }));
   if (p) {
@@ -199,12 +221,12 @@ addEventListener('focusout', () => setTimeout(render, 0));
 async function addFiles(list) {
   if (!app.data) return;
   const into = tab === 'files' ? files.folder : null;
-  let n = 0, last;
+  let n = 0, last, same = [];
   for (const f of list) {
     toast(`Adding ${f.name}…`);
-    try { last = await api('POST', `/api/files?name=${encodeURIComponent(f.name)}${into ? `&folder=${encodeURIComponent(into)}` : ''}`, f); n++; } catch (e) { toast(`${f.name}: ${e.message}`); return; }
+    try { last = await api('POST', `/api/files?name=${encodeURIComponent(f.name)}${into ? `&folder=${encodeURIComponent(into)}` : ''}`, f); n++; if (last.same) same.push(`${f.name} is the same file as ${last.same.name}${last.same.folder ? ` in ${last.same.folder}` : ''}, which was already in Files.`); } catch (e) { toast(`${f.name}: ${e.message}`); return; }
   }
-  if (n) { toast(n === 1 ? 'File added' : `${n} files added`); files.kind = last.shape ? 'models' : 'sliced'; files.folder = into; files.q = ''; app.go('files'); }
+  if (n) { toast(same.length ? same.join(' ') : n === 1 ? 'File added' : `${n} files added`); files.kind = last.shape ? 'models' : 'sliced'; files.folder = into; files.q = ''; app.go('files'); }
   if (n === 1 && list.length === 1 && runs() && matchMedia('(max-width: 760px)').matches) printArrived(last); // on a phone, straight on to printing, like Bambu Handy
 }
 picker.addEventListener('change', () => { addFiles([...picker.files]); picker.value = ''; });

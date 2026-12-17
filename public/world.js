@@ -2,7 +2,8 @@
 import { h, api, show, dialog, select, ask, toast } from './ui.js';
 import { app, time, grams, icon, choices } from './common.js';
 import { linkBox, printablesDialog } from './sites.js';
-import { printProfile } from './bambu.js';
+import { printProfile, signInDialog } from './bambu.js';
+import { openShape } from './programs.js';
 
 const short = n => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e4 ? `${Math.round(n / 1e3)}k` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}k` : String(n));
 const state = { site: 'makerworld', q: '', order: '', page: 0, models: [], more: false, error: '', run: 0, busy: false };
@@ -65,24 +66,68 @@ function ideasPanel() {
 export function worldView(q) {
   grid = h('div', { class: 'grid small world' }); foot = h('div', { class: 'stack worldfoot' });
   if (!state.run || q !== state.q) { state.q = q; load(); } else draw();
-  return [linkBox(), !q && ideasPanel(), h('div', { class: 'row between' }, choices('Site', [['makerworld', 'MakerWorld'], ['printables', 'Printables']], state.site, v => { state.site = v; app.render(true); load(); }),
+  return [linkBox(), !q && recentPanel(), !q && ideasPanel(), h('div', { class: 'row between' }, choices('Site', [['makerworld', 'MakerWorld'], ['printables', 'Printables']], state.site, v => { state.site = v; app.render(true); load(); }),
     state.site === 'makerworld' && select('order', ORDERS, state.order, { 'aria-label': 'Order', class: 'bytag', onchange: e => { state.order = e.target.value; load(); } })), grid, foot];
 }
 
 /** One model's page, also for a MakerWorld link shared to Print Bench. */
 export const openModel = m => modelDialog(m);
+const can = () => ['owner', 'operator'].includes(app.me.role);
+const folderBox = h('input', { type: 'text', maxlength: '40', value: 'MakerWorld', 'aria-label': 'Folder to save in', class: 'narrow' });
+/** What the server needs to fetch one profile, find it again later and not fetch it twice. */
+const fit = (d, x) => ({ ...x, design: d.id, model: d.modelId });
+const fetchOne = (d, x) => api('POST', '/api/makerworld/get', { instance: x.id, profile: x.profileId || 0, model: d.modelId || '', design: d.id, title: d.title, profileTitle: x.title || '', folder: folderBox.value.trim() || 'MakerWorld' });
+async function saveOne(d, x, b) {
+  b.disabled = true; b.textContent = 'Saving…';
+  try { const r = await fetchOne(d, x); d.imported[x.id] = { id: r.id, shape: !!r.shape }; recent.list = null; toast(r.already ? 'Already in Files.' : `Saved to Files, in ${folderBox.value.trim() || 'MakerWorld'}.`); b.replaceWith(h('span', { class: 'pill good' }, 'Saved')); }
+  catch (e) { b.disabled = false; b.textContent = 'Save'; if (/sign in/i.test(e.message) && app.me.admin) signInDialog(() => {}); else toast(e.message); }
+}
+/** Every profile, one after the other, saying how far it got. */
+function saveAll(d, list) {
+  const todo = () => list.filter(x => x.id > 0 && !d.imported[x.id]);
+  const b = h('button', { disabled: !todo().length, onclick: async () => {
+    const all = todo(), t0 = Date.now(); b.disabled = true; let failed = 0;
+    for (const [n, x] of all.entries()) {
+      b.textContent = `Saving ${n + 1} of ${all.length} · ${Math.round((Date.now() - t0) / 1000)} s`;
+      try { const r = await fetchOne(d, x); d.imported[x.id] = { id: r.id, shape: !!r.shape }; } catch (e) { failed++; if (/sign in|robot/i.test(e.message)) { toast(e.message); break; } }
+    }
+    recent.list = null; b.textContent = failed ? `${failed} could not be saved` : 'All saved'; toast(failed ? `Saved ${all.length - failed} of ${all.length}.` : `All ${all.length} saved to Files.`);
+  } }, todo().length ? `Save all ${todo().length}` : 'All in Files');
+  return b;
+}
+/** The last things brought in from MakerWorld, to find them again. */
+const recent = { list: null, busy: false };
+function recentPanel() {
+  if (!can()) return null;
+  const box = h('section', { class: 'panel', 'aria-label': 'Recent from MakerWorld' });
+  const fill = list => {
+    if (!list.length) { box.hidden = true; return; }
+    box.hidden = false;
+    box.replaceChildren(h('h2', null, 'Recent from MakerWorld'), h('ul', { class: 'tapes' }, list.map(x => {
+      const s = x.shape ? app.data.shapes.find(y => y.id === x.id) : null;
+      return h('li', { class: 'row' }, h('div', { class: 'grow' }, h('p', null, h('b', null, x.title || x.name)), h('p', { class: 'dim small' }, [x.profileTitle, new Date(x.at).toLocaleDateString([], { day: 'numeric', month: 'short' })].filter(Boolean).join(' · '))),
+        h('button', { class: 'small', onclick: () => app.go('files') }, 'Files'), s && h('button', { class: 'small', onclick: () => openShape(s) }, 'Open in slicer'),
+        h('a', { class: 'button small', href: x.source, target: '_blank', rel: 'noopener noreferrer' }, 'MakerWorld'));
+    })));
+  };
+  if (recent.list) fill(recent.list); else { box.hidden = true; if (!recent.busy) { recent.busy = true; api('GET', '/api/makerworld/recent').then(r => { recent.list = r.list; recent.busy = false; fill(r.list); }, () => { recent.busy = false; }); } }
+  return box;
+}
 function modelDialog(m) {
   const box = h('div', { class: 'stack' }, h('p', { class: 'dim' }, 'Loading…')), get = h('a', { class: 'button primary', target: '_blank', rel: 'noopener noreferrer', href: `https://makerworld.com/en/models/${m.id}` }, 'Get it on MakerWorld');
   show(m.title, box, h('button', { onclick: () => dialog.close() }, 'Close'), get);
   api('GET', `/api/makerworld/${m.id}`).then(d => {
     const big = h('img', { class: 'worldpic', src: d.pictures[0] || m.picture, alt: d.title, referrerpolicy: 'no-referrer' }), names = [...new Set(app.data.printers.filter(p => app.data.models[p.model].bambu).map(p => app.data.models[p.model].name.replace('Bambu Lab ', '')))];
-    const mine = x => names.filter(n => x.printers.includes(n)), sent = x => m.profile > 0 && x.id === m.profile, list = [...d.profiles].sort((a, b) => sent(b) - sent(a) || mine(b).length - mine(a).length);
+    const mine = x => names.filter(n => x.printers.includes(n)), sent = x => m.profile > 0 && (x.profileId === m.profile || x.id === m.profile), list = [...d.profiles].sort((a, b) => sent(b) - sent(a) || mine(b).length - mine(a).length);
     box.replaceChildren(...[big, d.pictures.length > 1 && h('div', { class: 'strip' }, d.pictures.map((u, i) => h('button', { 'aria-label': `Picture ${i + 1}`, onclick: () => { big.src = u; } }, h('img', { src: u.replace('w_900', 'w_200'), alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' })))),
       h('p', { class: 'dim small' }, [d.by && `By ${d.by}`, `${short(d.likes)} likes`, `${short(d.downloads)} downloads`, d.license].filter(Boolean).join(' · ')),
       d.text && h('details', { open: d.text.length < 300 }, h('summary', null, 'Description'), h('p', { class: 'small words' }, d.text)),
+      !d.account.signedIn && can() && h('p', { class: 'note' }, d.account.expired ? 'Your Bambu Lab sign-in has expired, so files can\'t be fetched. ' : 'Sign in with your Bambu Lab account to fetch files from MakerWorld. ', app.me.admin && h('button', { class: 'link', onclick: () => { dialog.close(); signInDialog(() => modelDialog(m)); } }, 'Sign in')),
+      list.length > 1 && can() && d.account.signedIn && h('div', { class: 'row between' }, h('label', { class: 'row' }, h('span', { class: 'dim small' }, 'Save to folder'), folderBox), saveAll(d, list)),
       list.length > 0 && h('section', { class: 'stack' }, h('h3', null, 'Ready-made print settings'), h('ul', { class: 'tapes' }, list.slice(0, 8).map(x => h('li', { class: 'row' }, h('div', { class: 'grow' }, h('p', null, x.title || 'Print settings', sent(x) && h('span', { class: 'chip small' }, 'The one in the link')),
         h('p', { class: 'dim small' }, [x.seconds && time(x.seconds), x.grams && grams(x.grams), x.plates > 1 && `${x.plates} plates`, x.ams && 'needs an AMS', mine(x).length ? `for your ${mine(x).join(' and ')}` : x.printers.length > 0 && `for ${x.printers.slice(0, 3).join(', ')}`].filter(Boolean).join(' · '))),
-        x.id > 0 && ['owner', 'operator'].includes(app.me.role) && h('div', { class: 'row' }, h('button', { 'aria-label': `Add ${x.title || 'this profile'} to the queue`, onclick: () => printProfile(x, d.title, 'queue') }, icon('queue'), 'Queue'), h('button', { class: mine(x).length ? 'primary' : '', 'aria-label': `Print ${x.title || 'this profile'}`, onclick: () => printProfile(x, d.title) }, icon('play'), 'Print')))))),
+        d.imported[x.id] && h('span', { class: 'pill good' }, 'In Files'),
+        x.id > 0 && can() && h('div', { class: 'row' }, d.imported[x.id]?.shape && h('button', { 'aria-label': `Open ${x.title || 'this profile'} in your slicer`, onclick: () => { const s = app.data.shapes.find(y => y.id === d.imported[x.id].id); if (s) { dialog.close(); openShape(s); } } }, 'Open in slicer'), !d.imported[x.id] && h('button', { 'aria-label': `Save ${x.title || 'this profile'} to Files`, onclick: e => saveOne(d, x, e.currentTarget) }, icon('download'), 'Save'), h('button', { 'aria-label': `Add ${x.title || 'this profile'} to the queue`, onclick: () => printProfile(fit(d, x), d.title, 'queue') }, icon('queue'), 'Queue'), h('button', { class: mine(x).length ? 'primary' : '', 'aria-label': `Print ${x.title || 'this profile'}`, onclick: () => printProfile(fit(d, x), d.title) }, icon('play'), 'Print')))))),
       h('p', { class: 'note' }, icon('download'), 'Queue adds it to the queue, and Print prints it now. Either one slices it first when the profile has no G-code. Both use your Bambu Lab sign-in (under Settings) to fetch the profile, as Bambu Handy does. Without it, download the file on MakerWorld and choose Add files here.')].filter(Boolean));
   }, e => box.replaceChildren(h('p', { class: 'note' }, e.message)));
 }

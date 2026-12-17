@@ -12,6 +12,8 @@ export const ACTIVE = ['preparing', 'printing', 'paused'];
 export const READY = ['idle', 'finished', 'failed', 'cancelled'];
 /** Ready for something new. A printer can also be busy without printing, for example loading filament. */
 export const isFree = s => s.online && READY.includes(s.state) && !s.working;
+/** "Reserved for Sam until Tue 5:00 PM", while it lasts. */
+export const heldText = p => (p.held && p.held.until > Date.now() ? `Reserved for ${p.held.by} until ${new Date(p.held.until).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}${p.held.note ? `: ${p.held.note}` : ''}` : '');
 export const lookOf = p => (p.is_out && !ACTIVE.includes(p.status.state) ? 'out' : p.status.working ? 'working' : p.status.state);
 export const since = t => { if (!t) return ''; const d = new Date(t); return `since ${d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : d.toLocaleDateString([], { day: 'numeric', month: 'short' })}`; };
 /** What it is doing right now, next to the state itself. */

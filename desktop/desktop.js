@@ -50,7 +50,7 @@ export class Desktop {
     this.say(`Sent ${query.name}`);
   }
   async state() {
-    return JSON.stringify({ service: this.service, slicers: (await this.launcher.list()).map(s => s.id), slices: await this.slicer.models().catch(() => []), downloads: !!this.dl().since, folder: this.sendDir, bad: this.inboxView().bad, version: this.version, autostart: this.autostart.file ? this.autostart.on : null });
+    return JSON.stringify({ service: this.service, slicers: (await this.launcher.list()).map(s => s.id), slices: await this.slicer.models().catch(() => []), downloads: !!this.dl().since, move: !!this.dl().move, folder: this.sendDir, bad: this.inboxView().bad, version: this.version, autostart: this.autostart.file ? this.autostart.on : null });
   }
   changed() { if (this.online) this.state().then(s => this.call('/desktop/state', s)).catch(() => {}); }
 
@@ -76,7 +76,7 @@ export class Desktop {
   }
   async act(m) {
     if (this.service && !['slice', 'choices'].includes(m.do)) throw new UserError('The slicer on the server only slices.');
-    if (m.do === 'downloads') return this.watchDownloads(!!m.on);
+    if (m.do === 'downloads') return this.watchDownloads(!!m.on, Date.now(), { move: m.move, all: m.all === true });
     if (m.do === 'autostart') { this.autostart.turn(!!m.on); return this.changed(); }
     if (m.do === 'choices') return this.slicer.choices(m.model, m.nozzle);
     if (!['open', 'slice'].includes(m.do)) throw new UserError('Update Print Bench Desktop to do this.');
@@ -105,7 +105,7 @@ export class Desktop {
   saveDl() { this.config.downloads = this.dl(); this.save(); }
   async bringIn(tmp, name, folder, site) { await this.send(tmp, { name, folder, site, from: 'download' }); }
   async takeSliced(tmp, name, folder) { await this.send(tmp, { name, folder, from: 'folder' }); }
-  skips(folder) { return folder === 'Sent'; }
+  skips(folder) { return folder === 'Sent' || folder === 'From Downloads'; }
   /** What was sent is kept, out of the way. */
   putAway(file, name) {
     const dir = path.join(this.sendDir, 'Sent'); fs.mkdirSync(dir, { recursive: true });

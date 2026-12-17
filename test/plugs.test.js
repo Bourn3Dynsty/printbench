@@ -179,7 +179,8 @@ test('other build plates: the camera check is switched off and skipped, the bed 
 
 import { readModelLink, privateAddress, fetchModelFile, Printables } from '../lib/sites.js';
 test('model links from many sites: files are fetched safely, pages say where to go', async () => {
-  assert.deepEqual(readModelLink('look https://makerworld.com/en/models/1066263?from=x'), { kind: 'makerworld', id: 1066263, url: 'https://makerworld.com/en/models/1066263?from=x' });
+  assert.deepEqual(readModelLink('look https://makerworld.com/en/models/1066263?from=x'), { kind: 'makerworld', id: 1066263, profile: 0, url: 'https://makerworld.com/en/models/1066263?from=x' });
+  assert.equal(readModelLink('https://makerworld.com/de/models/1066263-dragon#profileId-998877').profile, 998877);
   assert.equal(readModelLink('https://www.printables.com/model/3161-3d-benchy').kind, 'printables');
   assert.deepEqual(readModelLink('https://github.com/me/parts/blob/main/stl/clip.stl'), { kind: 'file', url: 'https://raw.githubusercontent.com/me/parts/main/stl/clip.stl', name: 'clip.stl' });
   assert.match(readModelLink('https://www.dropbox.com/s/abc/hook.3mf?dl=0').url, /dl=1/);

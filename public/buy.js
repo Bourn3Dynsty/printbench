@@ -26,6 +26,15 @@ export const buyAgain = (kind, s) => act(async () => {
   toast(r.exact ? `${r.name} is on the shopping list${r.store ? `, from ${r.store}` : ''}.` : 'On the shopping list. Pick the exact one under Filament for its price and link.');
 });
 function find(words) { lookFor(words); app.render(true); document.querySelector('#goods')?.scrollIntoView({ block: 'start' }); }
+/** Straight to Amazon: the saved product into the cart, or a search for it. Opened before the answer comes, so phones don't block it. */
+export const orderOnAmazon = s => async () => {
+  const tab = window.open('', '_blank');
+  try {
+    const r = await api('POST', `/api/spools/${s.id}/amazon`, {});
+    if (tab) { tab.opener = null; tab.location.href = r.url; } else location.href = r.url;
+    toast(r.exact ? `${r.name}: Amazon asks you to confirm adding it to the cart.` : 'Searching Amazon for it. Save the product you pick under Shop, and next time it goes straight into the cart.');
+  } catch (e) { tab?.close(); toast(e.message); }
+};
 export function partsButton(p, task) {
   const list = partsFor(p.model, task);
   return list.length > 0 && h('button', { class: 'link', 'aria-label': `Parts for ${task}`, onclick: () => show(`Parts for "${task}"`, h('ul', { class: 'tapes' }, list.map(x => partLine(p.model, x))), h('button', { class: 'primary', onclick: () => dialog.close() }, 'Close')) }, 'Parts');
@@ -37,6 +46,7 @@ function needPanel() {
     list.length ? h('ul', { class: 'tapes' }, list.map(n => h('li', { class: 'row' }, n.spool ? h('span', { class: 'dot', color: n.spool.color }) : icon(n.kind === 'queue' ? 'queue' : 'care'),
       h('div', { class: 'grow' }, h('p', null, h('b', null, n.name)), h('p', { class: 'dim small' }, n.why)),
       n.kind !== 'part' && h('button', { 'aria-label': `Find ${n.name}`, onclick: () => find(n.type || n.spool.name.replace(/^(Bambu Lab|Polymaker) /, '')) }, 'Find'),
+      n.kind === 'spool' && n.spool?.id && h('button', { 'aria-label': `Order ${n.name} on Amazon`, onclick: orderOnAmazon(n.spool) }, 'Amazon'),
       n.kind !== 'queue' && h('button', { class: 'primary', 'aria-label': `Add ${n.name} to the list`, onclick: buyAgain(n.kind, n.part || n.spool) }, 'Add'),
       n.kind === 'queue' && h('button', { class: 'primary', 'aria-label': `Add the best price for ${n.type} to the list`, title: 'The cheapest kilogram in stock at your shops', onclick: act(async () => {
         const r = await api('POST', '/api/goods/best', { text: n.type, count: Math.max(1, Math.ceil(n.short / 1000)) }); toast(`${r.name} from ${r.store} is on the list.`); }) }, 'Add best price'))))

@@ -1,5 +1,5 @@
 // Maintenance: what each printer needs regularly, what is due, and what was done.
-import { h, api, act, open, ask, field, show, dialog, toast } from './ui.js';
+import { h, api, act, open, ask, field, select, show, dialog, toast } from './ui.js';
 import { partsButton } from './buy.js';
 import { stockPanel, usedPart, partFrom } from './shop.js';
 import { app, iconButton, icon, table, stateOf } from './common.js';
@@ -13,6 +13,17 @@ const soon = c => {
   return `Due in ${left.join(' or ')}`;
 };
 
+/** Keep a printer for one person until a time. Others are asked before they start a print on it. */
+export const holdDialog = p => {
+  if (p.held && p.held.until > Date.now()) return act(() => api('POST', `/api/printers/${p.id}/hold`, { until: 0 }));
+  const hours = [['1', '1 hour'], ['2', '2 hours'], ['4', '4 hours'], ['8', '8 hours'], ['day', 'Until midnight'], ['24', '24 hours'], ['72', '3 days']];
+  return () => open(`Reserve ${p.name}`, [h('p', { class: 'dim' }, 'Others see who it is kept for, and are asked before they start a print on it. It ends by itself.'),
+    field('For', h('input', { name: 'who', required: true, maxlength: '40', value: app.me.person || '', placeholder: 'Sam', autocomplete: 'off' })),
+    field('How long', select('long', hours, '4')), field('Note (optional)', h('input', { name: 'note', maxlength: '120', placeholder: 'School project, PETG loaded' }))], 'Reserve', d => {
+    const v = d.get('long'), end = v === 'day' ? new Date().setHours(23, 59, 0, 0) : Date.now() + Number(v) * 36e5;
+    return api('POST', `/api/printers/${p.id}/hold`, { who: d.get('who'), until: end, note: d.get('note') });
+  });
+};
 export const outDialog = p => (p.is_out ? act(() => api('POST', `/api/printers/${p.id}/out`, { out: false }))
   : () => open(`Take ${p.name} out of service?`, [h('p', null, 'No print can be started on it from here until you put it back. A running print carries on.'), field('Why (optional)', h('input', { name: 'note', maxlength: '120', placeholder: 'Waiting for a new nozzle' }))], 'Take out of service', d => api('POST', `/api/printers/${p.id}/out`, { out: true, note: d.get('note') })));
 

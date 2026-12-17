@@ -1,6 +1,6 @@
 // The shared queue: prints that are not tied to a printer yet, and which printer suits each one.
 import { h, api, act, open, ask, field, show, dialog, toast } from './ui.js';
-import { app, time, grams, ACTIVE, STATE, isFree, lookOf, thumb, icon, iconButton, choices, figure, dueText, dueField, dueFrom, dueClass } from './common.js';
+import { app, heldText, time, grams, ACTIVE, STATE, isFree, lookOf, thumb, icon, iconButton, choices, figure, dueText, dueField, dueFrom, dueClass } from './common.js';
 import { timeline } from './timeline.js';
 import { queueView, waitingOn, startDialog, sameMaterial, tagField } from './jobs.js';
 import { asksPanel, runs } from './asks.js';
@@ -18,7 +18,8 @@ export function suits(w) {
     const s = p.status, slots = s.slots || [], missing = [...new Set(need.filter(x => !slots.some(y => y.type && sameMaterial(y.type, x.type))).map(x => x.type || 'filament'))];
     const busy = app.data.jobs.some(j => j.printer_id === p.id && ['sending', 'starting', 'printing'].includes(j.status)), ready = isFree(s) && !p.is_out && !busy;
     const why = p.is_out ? 'Out of service' : !s.online ? 'Offline' : ACTIVE.includes(s.state) ? `${STATE[s.state]}${s.remaining > 0 ? `, ${time(s.remaining)} left` : ''}` : s.working ? `Busy: ${s.doing}` : busy ? 'Getting another print' : s.state === 'error' ? STATE.error : missing.length ? `No ${missing.join(' or ')} loaded` : 'Ready, with the right material';
-    return { p, ready, missing, why, score: (ready ? 4 : 0) + (missing.length ? 0 : 2) - waitingOn(p).length / 10 + (p.is_out ? -9 : 0) };
+    const held = heldText(p);
+    return { p, ready, missing, why: held ? `${held.replace(/: .*/, '')}. ${why}` : why, score: (ready ? 4 : 0) + (missing.length ? 0 : 2) - waitingOn(p).length / 10 + (p.is_out ? -9 : 0) + (held ? -3 : 0) };
   }).sort((a, b) => b.score - a.score);
 }
 
@@ -61,7 +62,7 @@ function item(w, i) {
       now && list.length > 1 && iconButton('more', `Other printers for ${w.name}`, () => chooseDialog(w), { small: true })));
 }
 
-export const queueKey = () => [app.data.prefs, app.data.waiting, app.data.asks, app.data.wishes, app.data.jobs, app.data.files.length, app.data.printers.map(p => [p.id, p.name, p.is_out, p.tags, p.status.online, lookOf(p), p.status.doing, Math.round((p.status.remaining || 0) / 300), p.status.slots?.map(s => s.type)])];
+export const queueKey = () => [app.data.prefs, app.data.waiting, app.data.asks, app.data.wishes, app.data.jobs, app.data.files.length, app.data.printers.map(p => [p.id, p.name, p.is_out, p.held, p.tags, p.status.online, lookOf(p), p.status.doing, Math.round((p.status.remaining || 0) / 300), p.status.slots?.map(s => s.type)])];
 let as = 'list';
 export function queuePage() {
   const tabs = choices('Show as', [['list', 'List'], ['time', 'Timeline']], as, v => { as = v; app.render(true); }, 'tabs');

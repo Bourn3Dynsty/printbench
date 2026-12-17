@@ -10,7 +10,17 @@ const flip = (label, about, on, send) => h('label', { class: 'line' }, h('span',
   target.disabled = true;
   try { await send(want); toast(want ? 'On' : 'Off'); } catch (x) { target.checked = !want; toast(x.message); } finally { target.disabled = false; }
 } }));
-export const downloadSwitch = d => flip(app.data.desktops.length > 1 ? `Add my downloads from ${d.name} by itself` : 'Add my downloads by itself', 'New STL, 3MF, STEP, OBJ and G-code files, and models inside zip files', d.downloads, on => api('POST', `/api/desktops/${d.id}`, { do: 'downloads', on }));
+/** Add downloads by itself, move them out of Downloads, and take what was there already. send(body) changes it on the PC. */
+export function downloadControls(label, on, move, send) {
+  const what = 'New STL, 3MF, STEP, OBJ and G-code files, and models inside zip files';
+  return h('div', { class: 'stack' }, flip(label, what, on, want => send({ on: want, move })),
+    on && flip('Move them out of Downloads', 'Once added, each file moves to the From Downloads folder in your Print Bench folder, so Downloads stays tidy. Nothing is deleted.', move, want => send({ on: true, move: want })),
+    on && h('div', null, h('button', { class: 'small', onclick: async e => {
+      e.currentTarget.disabled = true;
+      try { await send({ on: true, move, all: true }); toast(move ? 'Adding the models already in Downloads, and moving them out.' : 'Adding the models already in Downloads.'); } catch (x) { toast(x.message); e.currentTarget.disabled = false; }
+    } }, 'Also add the models already in Downloads')));
+}
+export const downloadSwitch = d => downloadControls(app.data.desktops.length > 1 ? `Add my downloads from ${d.name} by itself` : 'Add my downloads by itself', d.downloads, d.move, b => api('POST', `/api/desktops/${d.id}`, { do: 'downloads', ...b }));
 
 export function connectDesktop(done = () => {}) {
   const known = new Set(app.data.desktops.map(d => d.id));

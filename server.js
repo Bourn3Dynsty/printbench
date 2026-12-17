@@ -295,7 +295,13 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
     if (at('GET', '/api/homeassistant')) { onlyHere(); return json(res, 200, { mqtt: home.view() }); }
     if (at('GET', '/api/printables')) { const r = await printables.search(Object.fromEntries(url.searchParams)); if (!Number(url.searchParams.get('page'))) manager.noteSearch(person, 'search', url.searchParams.get('q')); return json(res, 200, r); }
     if (is('GET', 'printables')) { const m = await printables.model(id); manager.noteSearch(person, 'model', m.title); return json(res, 200, m); }
-    if (is('GET', 'makerworld')) { const m = await makerworld.model(id); manager.noteSearch(person, 'model', m.title); return json(res, 200, m); }
+    if (at('GET', '/api/system')) { onlyHere(); return json(res, 200, manager.systemInfo()); }
+    if (at('GET', '/api/spoolman/spools')) return json(res, 200, { spools: await manager.spoolmanSpools() });
+    if (at('GET', '/api/makerworld/recent')) return json(res, 200, { list: manager.mwRecent(url.searchParams.get('n')) });
+    if (is('GET', 'makerworld')) {
+      const m = await makerworld.model(id); manager.noteSearch(person, 'model', m.title);
+      return json(res, 200, { ...m, imported: Object.fromEntries(m.profiles.map(x => [x.id, manager.mwFound(id, x.id)]).filter(([, x]) => x).map(([k, x]) => [k, { id: x.id, shape: x.shape }])), account: { signedIn: cloud.view().signedIn, expired: cloud.view().expired } });
+    }
     if (is('GET', 'printers', 'activity')) return json(res, 200, { rows: manager.recentActivity(id) });
     if (is('GET', 'printers', 'temps')) return json(res, 200, { rows: manager.recentTemps(id) });
     if (at('GET', '/api/people')) { onlyHere(); return json(res, 200, { people: access.people() }); }
@@ -427,7 +433,7 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
       if (is('POST', 'shapes', 'slice')) return json(res, 200, { id: manager.startSlice(id, b) });
       if (is('POST', 'shapes', 'open') && b.desktop) return json(res, 200, { name: await manager.openOnDesktop(Number(b.desktop), id, b.with) });
       if (is('POST', 'shapes', 'open')) { if (!local) throw new UserError('This only works in Print Bench on the PC it runs on.', { status: 403 }); const s = manager.shape(id); return json(res, 200, { name: await launcher.open(b.with, manager.shapePath(id), s.name) }); }
-      if (at('POST', '/api/downloads')) { if (!local) throw new UserError('You can only change this in Print Bench on the PC it runs on.', { status: 403 }); manager.watchDownloads(!!b.on); return ok(); }
+      if (at('POST', '/api/downloads')) { if (!local) throw new UserError('You can only change this in Print Bench on the PC it runs on.', { status: 403 }); manager.watchDownloads(!!b.on, Date.now(), { move: typeof b.move === 'boolean' ? b.move : undefined, all: b.all === true }); return ok(); }
       if (is('POST', 'shapes', 'link')) return json(res, 200, { path: manager.shapeLink(id) });
       if (at('POST', '/api/desktops')) { // a key made for one desktop, inside the program it is for
         onlyHere();
@@ -438,7 +444,7 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
       if (is('POST', 'desktops')) {
         onlyHere();
         if (!['downloads', 'autostart'].includes(b.do)) throw new UserError('Choose what to change.');
-        await manager.tellDesktop(id, { do: b.do, on: !!b.on }); return ok();
+        await manager.tellDesktop(id, { do: b.do, on: !!b.on, ...(b.do === 'downloads' && { move: typeof b.move === 'boolean' ? b.move : undefined, all: b.all === true }) }); return ok();
       }
       if (at('POST', '/api/keys')) { onlyHere(); if (b.kind === 'desktop') throw new UserError('Choose what it is for.'); return json(res, 200, { key: manager.addKey(b) }); }
       if (at('POST', '/api/people') || is('POST', 'people')) {
@@ -461,6 +467,12 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
       if (is('POST', 'queue', 'assign')) return json(res, 200, { job: manager.assignWaiting(id, b.printerId) });
       if (is('POST', 'files')) { manager.fileInto(id, b.folder); return ok(); }
       if (is('POST', 'printers', 'out')) { manager.setOut(id, !!b.out, b.note); return ok(); }
+      if (at('POST', '/api/spoolman')) { onlyHere(); await manager.setSpoolman(b); return ok(); }
+      if (at('POST', '/api/spoolman/test')) { onlyHere(); const c = { ...manager.smConf(), ...(typeof b.url === 'string' && { url: b.url }), ...(typeof b.key === 'string' && b.key && { key: b.key }) }; return json(res, 200, await manager.testSpoolman(c)); }
+      if (at('POST', '/api/spoolman/sync')) return json(res, 200, await manager.syncSpoolman());
+      if (at('POST', '/api/spoolman/assign')) { await manager.assignSpoolman(b.printerId, b.slot, b.spoolId ? Number(b.spoolId) : null); return ok(); }
+      if (at('POST', '/api/spoolman/add')) return json(res, 200, await manager.addToSpoolman(b.printerId, b.slot));
+      if (is('POST', 'printers', 'hold')) { manager.holdPrinter(id, { who: b.who, until: b.until, note: b.note }); return ok(); }
       if (at('POST', '/api/care')) { manager.saveCare(b); return ok(); }
       if (is('POST', 'care')) { manager.saveCare(b, id); return ok(); }
       if (is('POST', 'care', 'done')) { manager.careDone(id, b.note, b.part); return ok(); }
@@ -500,7 +512,15 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
         if (asks) throw new UserError('Ask someone who runs the printers to print it.', { status: 403 });
         fs.mkdirSync(path.join(manager.dir, 'files'), { recursive: true });
         const tmp = path.join(manager.dir, 'files', `upload-makerworld-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
-        try { const name = await cloud.download(Number(b.instance), tmp); return json(res, 200, await manager.addAny(tmp, name, 'MakerWorld')); } finally { fs.rmSync(tmp, { force: true }); }
+        const design = Number.isInteger(b.design) && b.design > 0 ? b.design : 0, instance = Number(b.instance), profile = Number.isInteger(b.profile) && b.profile > 0 ? b.profile : 0;
+        const had = design && manager.mwFound(design, instance);
+        if (had && b.again !== true) return json(res, 200, { id: had.id, shape: had.shape, already: true }); // already in Files
+        const folder = String(b.folder ?? 'MakerWorld').replace(/[\\/]+/g, ' ').trim().slice(0, 40);
+        try {
+          const name = await cloud.download(instance, tmp, { profileId: profile, modelId: typeof b.model === 'string' ? b.model : '' }), added = await manager.addAny(tmp, name, folder);
+          if (design) manager.mwNote({ design, instance, profile, title: String(b.title || '').slice(0, 120), profileTitle: String(b.profileTitle || '').slice(0, 80), name, id: added.id, shape: !!added.shape, at: Date.now(), source: `https://makerworld.com/en/models/${design}${profile ? `#profileId-${profile}` : ''}` });
+          return json(res, 200, added);
+        } finally { fs.rmSync(tmp, { force: true }); }
       }
       if (at('POST', '/api/goods/best')) return json(res, 200, manager.wantBest(b.text, b.count));
       if (at('POST', '/api/goods/want')) { manager.wantGoods(b.shop, b.sku, b.count); return ok(); }
@@ -513,6 +533,7 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
       }
       if (at('POST', '/api/goods/amazon/drop')) { manager.catalog.dropAmazon(b.sku); return ok(); }
       if (is('POST', 'spools', 'again')) return json(res, 200, manager.wantSpool(id));
+      if (is('POST', 'spools', 'amazon')) return json(res, 200, manager.amazonFor(id));
       if (is('POST', 'spools', 'place')) { manager.placeSpool(id, b); return ok(); }
       if (at('POST', '/api/wants')) { if (typeof b.link === 'string') b.link = await openShortLink(b.link.trim()); manager.addWant(b); return ok(); }
       if (at('POST', '/api/wants/ordered')) { manager.orderWants(b.ids, b.on !== false); return ok(); }

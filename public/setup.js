@@ -23,7 +23,7 @@ export async function loadSetup() {
   } catch (e) { $('.setup')?.replaceChildren(h('p', { class: 'error' }, e.message)); return; }
   $('.setup')?.replaceChildren(...[app.me.admin && printersCard(), app.me.admin && friendsCard(loadSetup), bambu, desk, programs, app.me.person && ownPasswordCard(() => hooks.signedOut()), lookCard(), app.me.admin && printingCard(), app.me.admin && presetCard(), app.me.admin && costCard(),
     ...(st.web ? [appCard(st), alertCard(st, sub, loadSetup), app.me.admin && people, devicesCard(st), app.me.admin && passwordCard(), signOutCard(st)]
-      : st.local ? [phoneCard(st), alertCard(st, sub, loadSetup), people, devicesCard(st), st.autostart !== null && startCard(st)] : [appCard(st), alertCard(st, sub, loadSetup), signOutCard(st)]), hooks2 && hookCard(hooks2), home, app.me.admin && logCard(), app.me.admin && moveCard()].filter(Boolean));
+      : st.local ? [phoneCard(st), alertCard(st, sub, loadSetup), people, devicesCard(st), st.autostart !== null && startCard(st)] : [appCard(st), alertCard(st, sub, loadSetup), signOutCard(st)]), hooks2 && hookCard(hooks2), home, app.me.admin && logCard(), app.me.admin && moveCard(), app.me.admin && systemCard()].filter(Boolean));
 }
 
 function printersCard() {
@@ -34,6 +34,24 @@ function printersCard() {
   h('div', null, h('button', { onclick: addPrinter }, 'Add printer')));
 }
 
+const mb = n => (n === null || n === undefined ? '–' : n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(n / 1e6, n ? 0.1 : 0).toFixed(1)} MB`);
+/** What Print Bench runs on. "Copy for a bug report" leaves out names, addresses and keys. */
+function systemCard() {
+  const box = h('div', null, h('p', { class: 'dim' }, 'Looking…'));
+  api('GET', '/api/system').then(s => {
+    const up = Math.round((Date.now() - s.started) / 60000), upText = up < 60 ? `${up} min` : up < 2880 ? `${Math.round(up / 60)} h` : `${Math.round(up / 1440)} days`;
+    const row = (k, v) => h('tr', null, h('th', { scope: 'row' }, k), h('td', null, v));
+    const text = [`Print Bench ${s.version}`, `Node ${s.node}`, s.system + (s.docker ? ', in Docker' : ''), `Up ${upText}, ${mb(s.memory)} memory`, `Database ${mb(s.disk.database)}, files ${mb(s.disk.files)}, models ${mb(s.disk.models)}, timelapses ${mb(s.disk.films)}, backups ${mb(s.disk.backups)}, free ${mb(s.disk.free)}`,
+      `${s.counts.printers} printers, ${s.counts.files} files, ${s.counts.prints} prints, ${s.counts.spools} spools`, ...s.printers.map(p => `${p.model}: ${p.online ? p.state || 'online' : 'offline'}${p.firmware ? `, firmware ${p.firmware}` : ''}`)].join('\n');
+    box.replaceChildren(...[h('div', { class: 'tablewrap' }, h('table', { class: 'facts' }, h('tbody', null,
+      row('Version', `${s.version}${s.docker ? ', in Docker' : ''}`), row('Running for', upText), row('System', `${s.system}, Node ${s.node}, ${s.cpus} cores`), row('Memory in use', mb(s.memory)),
+      row('Database', mb(s.disk.database)), row('Files and models', `${mb(s.disk.files + s.disk.models)} (${s.counts.files} sliced files)`), row('Timelapses', mb(s.disk.films)), row('Backups', mb(s.disk.backups)),
+      row('Free space', s.disk.free === null ? 'Unknown' : mb(s.disk.free)), row('Kept', `${s.counts.printers} printers, ${s.counts.prints} prints, ${s.counts.spools} spools, ${s.counts.projects} projects`)))),
+      s.disk.free !== null && s.disk.free < 2e9 && h('p', { class: 'note' }, 'Space is running out where Print Bench keeps its files. Delete old timelapses or files, or move Print Bench to a bigger drive.'),
+      h('div', null, h('button', { onclick: act(async () => { await navigator.clipboard.writeText(text); toast('Copied. It has no names, addresses or keys.'); }) }, 'Copy for a bug report'))].filter(Boolean));
+  }, e => box.replaceChildren(h('p', { class: 'error' }, e.message)));
+  return card('System', box);
+}
 const logCard = () => card('Activity log', h('p', { class: 'dim' }, 'Who did what in Print Bench: prints, controls, files, people and settings.'), h('div', null, h('button', { onclick: logDialog }, 'Open the log')));
 function lookCard() {
   return card('Look', h('p', { class: 'dim' }, 'Only for this device.'), choices('Look', [['auto', 'Same as device'], ['light', 'Light'], ['dark', 'Dark']], theme.get(), theme.set), h('div', null, h('button', { onclick: menuDialog }, 'Change the menu')));

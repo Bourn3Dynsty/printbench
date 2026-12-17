@@ -74,6 +74,12 @@ test('the catalog in the database: reading, price changes, watching, and buying 
   // Amazon
   assert.equal((await call('/api/goods/amazon', { link: 'https://evil.example/dp/B09ABCDEF1', name: 'x' })).status, 400);
   assert.equal((await call('/api/goods/amazon', { link: 'https://www.amazon.com/Matte-PLA/dp/B09ABCDEF1', price: 21.5, brand: 'Polymaker', color: 'Black', hex: '#111111', size: 1000 })).status, 200);
+  // Ordering a spool on Amazon in one step: the saved product into the cart, otherwise a search there.
+  m.saveSpool({ name: 'Polymaker Matte PLA Black', brand: 'Polymaker', material: 'PLA', color: '#111111', total: 1000, remaining: 50 });
+  const black = m.snapshot().spools.find(s => s.color === '#111111');
+  assert.deepEqual((await call(`/api/spools/${black.id}/amazon`, {})).body.url, 'https://www.amazon.com/gp/aws/cart/add.html?ASIN.1=B09ABCDEF1&Quantity.1=1');
+  const look = (await call(`/api/spools/${odd.id}/amazon`, {})).body; assert.equal(look.exact, false); assert.equal(look.url, 'https://www.amazon.com/s?k=Polymaker%20Mystery%20PLA%201.75mm%20filament');
+  assert.equal((await call('/api/spools/9999/amazon', {})).status, 404);
   await c.refresh(); r = c.search({ shop: 'amazon' }); assert.deepEqual(r.items.map(x => [x.name, x.price]), [['Matte PLA', 21.5]], 'reading the shops leaves it alone');
   assert.equal((await call('/api/goods/want', { shop: 'amazon', sku: 'B09ABCDEF1' })).status, 200); await call('/api/goods/amazon/drop', { sku: 'B09ABCDEF1' }); assert.equal(c.search({ shop: 'amazon' }).total, 0);
   // Moving a spool

@@ -1,8 +1,8 @@
 // The page for one printer, with everything that can be controlled from here.
 import { h, act, open, ask, field, select, toast, api } from './ui.js';
-import { app, ACTIVE, STATE, isFree, lookOf, doingOf, since, time, icon, iconButton, control, send, choices, grams, stateOf } from './common.js';
+import { app, heldText, ACTIVE, STATE, isFree, lookOf, doingOf, since, time, icon, iconButton, control, send, choices, grams, stateOf } from './common.js';
 import { keptView } from './live.js';
-import { taskList, outDialog } from './care.js';
+import { taskList, outDialog, holdDialog } from './care.js';
 import { tempChart } from './temps.js';
 import { problems, progressView, faceView, nextView, queueView, waitingOn, checkPrinter, printerDialog } from './jobs.js';
 import { photoDialog, buttonsList } from './shop.js';
@@ -146,7 +146,7 @@ const tagDialog = p => open(`Tags for ${p.name}`, [h('p', { class: 'dim' }, 'Sor
   field('Tags', h('input', { name: 'tags', maxlength: '220', value: p.tags.join(', '), placeholder: 'Garage, 0.6 mm nozzle', autocomplete: 'off' }), 'Put a comma between them.')], 'Save', d => api('POST', `/api/printers/${p.id}/tags`, { tags: d.get('tags').split(',') }));
 function carePanel(p) {
   const s = p.status;
-  return panel('Maintenance', p.is_out === 1 && h('p', { class: 'note' }, `Out of service${p.out_note ? `: ${p.out_note}` : ''}`), taskList(p), p.tags.length > 0 && h('p', { class: 'tags' }, p.tags.map(t => h('span', { class: 'tag' }, t))), h('div', { class: 'row' }, h('button', { onclick: () => tagDialog(p) }, 'Tags'), h('button', { onclick: outDialog(p) }, p.is_out ? 'Put back in service' : 'Take out of service'),
+  return panel('Maintenance', p.is_out === 1 && h('p', { class: 'note' }, `Out of service${p.out_note ? `: ${p.out_note}` : ''}`), heldText(p) && h('p', { class: 'note held' }, heldText(p)), taskList(p), p.tags.length > 0 && h('p', { class: 'tags' }, p.tags.map(t => h('span', { class: 'tag' }, t))), h('div', { class: 'row' }, h('button', { onclick: () => tagDialog(p) }, 'Tags'), h('button', { onclick: outDialog(p) }, p.is_out ? 'Put back in service' : 'Take out of service'), h('button', { onclick: holdDialog(p) }, heldText(p) ? 'End reservation' : 'Reserve'),
     s.canCalibrate && h('button', { disabled: !isIdle(p), onclick: () => bedClear(p, `Calibrate ${p.name}?`, 'It measures the bed and its own vibration. This takes a while, makes noise and shakes the printer.', 'Calibrate', 'calibrate') }, 'Calibrate'),
     app.me.admin && h('button', { onclick: () => checkPrinter(p) }, 'Check connection'),
     app.me.admin && !p.plug && h('button', { onclick: () => plugDialog(p) }, 'Smart plug'),
@@ -246,7 +246,7 @@ export function printerPanels(p) {
       on && s.nozzles && at(3, 'heat', k(s.nozzles, s.bed, s.chamber, s.tool, idle, prefs), () => heatPanel(p)),
       at(5, 'queue', k(jobs, s.state, s.working, on), () => panel(waitingOn(p).length ? `Print queue (${waitingOn(p).length})` : 'Print queue', queueView(p))),
       at(8, 'temps', 'temps', () => panel('Last hour', tempChart(p))),
-      at(11, 'care', k(idle, s.canCalibrate, p.is_out, p.out_note, p.tags, app.data.care.filter(c => c.printer_id === p.id)), () => carePanel(p)),
+      at(11, 'care', k(idle, s.canCalibrate, p.is_out, p.out_note, p.held, heldText(p), p.tags, app.data.care.filter(c => c.printer_id === p.id)), () => carePanel(p)),
     ],
   ].map(list => list.filter(Boolean));
 }

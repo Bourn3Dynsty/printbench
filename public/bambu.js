@@ -51,7 +51,7 @@ async function arrive(list, id) {
 export async function printProfile(x, title, then = 'print') {
   show(`Getting ${title}`, h('div', { class: 'stack' }, h('p', { role: 'status' }, h('progress', { 'aria-label': 'Downloading' })), h('p', { class: 'dim' }, `Fetching "${x.title || 'the print profile'}" from MakerWorld. It is saved under Files, in the folder MakerWorld.`)), h('button', { onclick: () => dialog.close() }, 'Close'));
   let r;
-  try { r = await api('POST', '/api/makerworld/get', { instance: x.id }); } catch (e) {
+  try { r = await api('POST', '/api/makerworld/get', { instance: x.id, profile: x.profileId || 0, model: x.model || '', design: x.design || 0, title, profileTitle: x.title || '' }); } catch (e) {
     if (/sign in/i.test(e.message) && app.me.admin) { dialog.close(); return signInDialog(() => printProfile(x, title, then)); }
     return show('That did not work', h('p', { class: 'note' }, e.message), h('button', { onclick: () => dialog.close() }, 'Close'));
   }

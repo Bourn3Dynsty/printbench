@@ -16,7 +16,7 @@ export function todo() {
     if (needsYou(p)) list.push(['alert', `${p.name}: ${s.doing && s.state === 'paused' ? s.doing : STATE[lookOf(p)].toLowerCase()}`, s.errors?.[0] || 'Open it to see what it needs.', here(p), 1]);
     if (!s.online && !p.is_out && own(p).length) list.push(['alert', `${p.name} is offline`, `${own(p).length} ${own(p).length === 1 ? 'print is' : 'prints are'} waiting for it.`, here(p), 1]);
   }
-  if (runs()) for (const w of openAsks()) list.push(['queue', `${w.asked || 'Someone'} asks for ${w.name}`, [w.copies > 1 && `${w.copies} copies.`, w.due && `${dueText(w.due)}.`, 'Approve or decline it under Queue.'].filter(Boolean).join(' '), 'queue']);
+  if (runs()) for (const w of openAsks()) list.push(['queue', `${w.asked || w.friend || 'Someone'} asks for ${w.name || w.text || 'a print'}`, [w.copies > 1 && `${w.copies} copies.`, w.due && `${dueText(w.due)}.`, 'Approve or decline it under Queue.'].filter(Boolean).join(' '), 'queue']);
   for (const p of printers) {
     const s = p.status, mine = own(p), sent = mine.find(j => j.status === 'sent'), next = mine.find(j => j.status === 'queued'), full = s.state === 'finished';
     if (!s.online || p.is_out || !READY.includes(s.state) || s.working || mine.some(j => j.start_at)) continue;

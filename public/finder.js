@@ -3,7 +3,7 @@
 import { h, api, toast } from './ui.js';
 import { app, icon, choices } from './common.js';
 import { worldView, searchWorld } from './world.js';
-import { downloadSwitch, connectDesktop } from './desk.js';
+import { downloadSwitch, downloadControls, connectDesktop } from './desk.js';
 
 const q = encodeURIComponent;
 const SITES = [
@@ -19,7 +19,7 @@ function arrivals() {
   if (app.me.web && app.me.admin) {
     const ready = app.data.desktops.filter(x => x.online), any = app.data.desktops.length > 0;
     return h('section', { class: 'panel' }, h('h2', null, 'Getting them into Print Bench'), ready.map(downloadSwitch),
-      ready.length ? h('p', { class: 'dim small' }, 'It copies what arrives in the Downloads folder of that PC from the moment you turn it on. Older files are left out, and nothing in that folder is changed.')
+      ready.length ? h('p', { class: 'dim small' }, 'It copies what arrives in the Downloads folder of that PC from the moment you turn it on. Turn on moving to take them out of Downloads too, into Print Bench\\From Downloads.')
         : h('p', { class: 'dim' }, any ? "Your desktop isn't connected. Start Print Bench Desktop there, or choose Add files here." : 'Connect the PC where you slice, and models you download there can come in by themselves. Or choose Add files here.'),
       !any && h('div', null, h('button', { class: 'primary', onclick: () => connectDesktop() }, 'Connect a desktop')));
   }
@@ -28,11 +28,8 @@ function arrivals() {
       ? 'Download the model, then choose Add files here, or save it into the watched folder.' : `Download the model, then choose Add files here. ${on ? 'What you download on the PC that runs Print Bench comes in by itself.' : 'On the PC that runs Print Bench, downloads can come in by themselves.'}`));
   }
   return h('section', { class: 'panel' }, h('h2', null, 'Getting them into Print Bench'),
-    h('label', { class: 'line' }, h('span', null, 'Add my downloads by itself', h('small', null, 'New STL, 3MF, STEP, OBJ and G-code files, and models inside zip files')), h('input', { type: 'checkbox', role: 'switch', checked: on, onchange: async e => {
-      const want = e.target.checked;
-      try { await api('POST', '/api/downloads', { on: want }); toast(want ? 'On. Download a model and it shows up here.' : 'Off. What is already here stays.'); } catch (x) { e.target.checked = !want; toast(x.message); }
-    } })),
-    h('p', { class: 'dim small' }, 'It copies what arrives in your Downloads folder from the moment you turn it on. Older files are left out, and nothing in that folder is changed.'));
+    downloadControls('Add my downloads by itself', on, !!d.move, b => api('POST', '/api/downloads', b)),
+    h('p', { class: 'dim small' }, on && d.move ? 'Models that arrive in your Downloads folder are added, then moved to Print Bench\\From Downloads in your user folder.' : 'It copies what arrives in your Downloads folder from the moment you turn it on. Older files are left out unless you add them, and nothing in that folder is changed.'));
 }
 
 export function finderPage() {

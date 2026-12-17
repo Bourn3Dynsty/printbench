@@ -68,7 +68,10 @@ export async function logDialog() {
 }
 
 // ---- your own menu, on this device
-const read = () => { try { const m = JSON.parse(localStorage.getItem('pages') || '{}'); return { order: Array.isArray(m.order) ? m.order : [], hide: Array.isArray(m.hide) ? m.hide : [], start: String(m.start || '') }; } catch { return { order: [], hide: [], start: '' }; } };
+const okLink = l => Array.isArray(l) && typeof l[0] === 'string' && /^https?:\/\//i.test(l[1] || '');
+const read = () => { try { const m = JSON.parse(localStorage.getItem('pages') || '{}'); return { order: Array.isArray(m.order) ? m.order : [], hide: Array.isArray(m.hide) ? m.hide : [], start: String(m.start || ''), links: Array.isArray(m.links) ? m.links.filter(okLink).slice(0, 8) : [] }; } catch { return { order: [], hide: [], start: '', links: [] }; } };
+/** Your own links at the end of the menu: Spoolman, Home Assistant, a camera, anything with an address. */
+export const menuLinks = () => read().links;
 /** Puts the pages in your order. The page you are on and Settings always stay reachable. */
 export function menuOrder(all, here) {
   const { order, hide } = read(), at = k => { const i = order.indexOf(k); return i < 0 ? 100 + all.findIndex(([x]) => x === k) : i; };
@@ -82,6 +85,12 @@ export function menuDialog() {
   const draw = () => box.replaceChildren(...list.map((k, i) => h('li', { class: 'row' }, h('label', { class: 'check grow' }, h('input', { type: 'checkbox', checked: !hide.has(k), onchange: e => { if (e.target.checked) hide.delete(k); else hide.add(k); } }), h('span', null, names[k])),
     iconButton('up', `Move ${names[k]} up`, () => swap(i, i - 1), { small: true, disabled: i === 0, type: 'button' }), iconButton('down', `Move ${names[k]} down`, () => swap(i, i + 1), { small: true, disabled: i === list.length - 1, type: 'button' }))));
   draw();
-  open('Change the menu', [h('p', { class: 'dim' }, 'Only for this device. Pages you hide can still be found with Search.'), box, field('Open with', select('start', pages.filter(([k]) => k !== 'setup'), now.start || 'printers'))], 'Save', d => { localStorage.setItem('pages', JSON.stringify({ order: list, hide: [...hide], start: d.get('start') })); app.menu(); toast('Saved'); },
+  const links = now.links.map(l => [...l]), linkBox = h('div', { class: 'stack' });
+  const drawLinks = () => linkBox.replaceChildren(...links.map((l, i) => h('div', { class: 'row' }, h('input', { class: 'grow', maxlength: '30', placeholder: 'Name', 'aria-label': 'Link name', value: l[0], oninput: e => { l[0] = e.target.value; } }),
+    h('input', { class: 'grow', type: 'url', maxlength: '300', placeholder: 'http://192.168.1.50:7912', 'aria-label': 'Link address', value: l[1], oninput: e => { l[1] = e.target.value; } }),
+    iconButton('close', `Remove ${l[0] || 'this link'}`, () => { links.splice(i, 1); drawLinks(); }, { small: true }))), links.length < 8 && h('button', { type: 'button', onclick: () => { links.push(['', '']); drawLinks(); linkBox.querySelector('.row:last-of-type input')?.focus(); } }, 'Add a link'));
+  drawLinks();
+  open('Change the menu', [h('p', { class: 'dim' }, 'Only for this device. Pages you hide can still be found with Search.'), box,
+    h('h3', null, 'Your own links'), h('p', { class: 'dim small' }, 'Spoolman, Home Assistant, a NAS: anything with an address. They open in a new tab.'), linkBox, field('Open with', select('start', pages.filter(([k]) => k !== 'setup'), now.start || 'printers'))], 'Save', d => { localStorage.setItem('pages', JSON.stringify({ order: list, hide: [...hide], start: d.get('start'), links: links.map(([n, u]) => [n.trim().slice(0, 30) || u.replace(/^https?:\/\//i, '').split('/')[0], u.trim()]).filter(okLink) })); app.menu(); toast('Saved'); },
     h('button', { type: 'button', onclick: () => { localStorage.removeItem('pages'); dialog.close(); app.menu(); } }, 'Start over'));
 }
