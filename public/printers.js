@@ -25,7 +25,7 @@ function card(p) {
     h('section', { class: 'stack' },
       active ? progressView(p, true) : [faceView(p, true), s.doing && h('div', { class: 'jobname' }, doingOf(p)), s.online && !s.working && s.state !== 'error' && !p.is_out && nextView(p)],
       active && waiting > 0 && h('button', { class: 'link small', onclick: open }, `${waiting} more in the queue`),
-      p.is_out === 1 && p.out_note && h('p', { class: 'note' }, p.out_note), heldText(p) && h('p', { class: 'note held' }, heldText(p)), trouble,
+      p.is_out === 1 && p.out_note && h('p', { class: 'note' }, p.out_note), heldText(p) && h('p', { class: 'note held' }, heldText(p)), p.watch?.flagged && h('p', { class: 'note' }, `The camera looks like a failed print (${p.watch.score}%). Check it.`), trouble,
       app.data.care.some(c => c.printer_id === p.id && c.due) && h('button', { class: 'link due small', onclick: () => app.go('care') }, icon('care'), 'Maintenance due')));
 }
 

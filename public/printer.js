@@ -93,7 +93,7 @@ function filamentPanel(p) {
     const sp = app.data.spools.find(y => y.printer_id === p.id && y.slot === x.id);
     return h('li', null, h('span', { class: x.type ? 'reel' : 'reel empty', color: x.color }),
       h('div', null, h('p', { class: 'small' }, h('b', null, x.label)), h('p', { class: 'small' }, x.type || h('span', { class: 'dim' }, x.unknown ? 'Not reported' : 'Empty')), x.loaded ? h('span', { class: 'tag' }, 'In the nozzle') : x.used && h('span', { class: 'tag' }, 'This print'),
-        h('p', { class: 'dim small' }, [sp ? `${sp.name}, ${grams(sp.remaining)} left` : x.name, x.remain !== null && !sp && `${x.remain}% left`].filter(Boolean).join(', '))),
+        h('p', { class: 'dim small' }, [sp ? `${sp.name}, ${grams(Math.max(0, sp.remaining - (sp.using || 0)))} left${sp.using > 0 ? ` (${grams(sp.using)} used in this print so far)` : ''}` : x.name, x.remain !== null && !sp && `${x.remain}% left`].filter(Boolean).join(', '))),
       h('div', { class: 'row' }, s.setSlot?.length > 0 && !x.tagged && iconButton('edit', `Say what is in ${x.label}`, () => slotDialog(p, x), { small: true, disabled: !s.online || ACTIVE.includes(s.state) }),
       s.canLoad && x.id < 254 && !x.loaded && h('button', { 'aria-label': `Load ${x.label}`, disabled: !idle || (!x.type && !x.unknown), onclick: () => warm(`Load ${x.type || 'filament'} from ${x.label}?`, 'Load', 'load', x.id) }, 'Load'),
       s.canUnload && (x.loaded || p.model === 'u1') && h('button', { 'aria-label': `Unload ${x.label}`, disabled: !idle || (!x.type && !x.unknown), onclick: () => warm(`Unload ${x.label}?`, 'Unload', 'unload', x.id) }, 'Unload')));

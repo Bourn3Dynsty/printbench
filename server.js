@@ -1,5 +1,6 @@
 import http from 'node:http';
 import zlib from 'node:zlib';
+import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -104,7 +105,7 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
       }
     }, 300);
   });
-  manager.on('alert', (...a) => { alertPhones(...a).catch(e => console.error(e.message)); hooks.send(...a).catch(e => console.error(e.message)); });
+  manager.on('alert', (...a) => { manager.alertDesktops(...a); alertPhones(...a).catch(e => console.error(e.message)); hooks.send(...a).catch(e => console.error(e.message)); });
   const dropClients = test => { for (const [res, { sid }] of clients) if (sid !== null && test(sid)) res.destroy(); };
 
   const json = (res, status, body, headers) => {
@@ -126,6 +127,12 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
     const url = new URL(req.url, 'http://x'), { pathname } = url, { method } = req;
     // These two checks stop other websites from reaching this app through the browser.
     if (local && !/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host || '')) return json(res, 403, { error: 'Open the app at http://localhost.' });
+    if (pathname.startsWith('/detect/') && method === 'GET') { // the Obico ML server fetching one camera picture, with a link that works once
+      const buf = manager.detectPicture(pathname.slice(8).replace(/\.jpg$/, ''));
+      if (!buf) return json(res, 404, { error: 'This link has expired.' });
+      res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': buf.length, 'Cache-Control': 'no-store' }); return res.end(buf);
+    }
+    if (pathname === '/mcp') return manager.answerAssistant(req, res); // AI assistants, with a key made for them
     if (forPrograms(pathname)) return manager.answerProgram(req, res, pathname, MAX_UPLOAD); // slicers show a key, which a website can't send from a browser
     if (pathname.startsWith('/desktop/')) return manager.answerDesktop(req, res, url, MAX_UPLOAD); // the same goes for the helper on a desktop
     if (pathname.startsWith('/open/') && (method === 'GET' || method === 'HEAD')) { // a slicer fetching one model
@@ -307,6 +314,12 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
     if (at('GET', '/api/people')) { onlyHere(); return json(res, 200, { people: access.people() }); }
     if (at('GET', '/api/slice')) return json(res, 200, await manager.sliceChoices(url.searchParams.get('model'), url.searchParams.get('nozzle') || '0.4'));
     if (is('GET', 'shapes', 'slice')) return json(res, 200, await manager.sliceLook(id));
+    if (at('GET', '/api/queue/next')) return json(res, 200, { printers: manager.queuePlan() });
+    if (is('GET', 'shapes', 'parts')) { // for the plate editor
+      const body = await manager.shapeParts(id, Math.max(1, Math.min(60, Number(url.searchParams.get('plate')) || 1))), zip = zips(req) && body.length > 1000;
+      res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'private, max-age=300', ...(zip && { 'Content-Encoding': 'gzip' }) });
+      return res.end(zip ? await promisify(zlib.gzip)(body, { level: 4 }) : body);
+    }
     if (at('GET', '/api/desktops')) { onlyHere(); return json(res, 200, { desktops: manager.desktopList(), version: kitVersion() }); }
     if (at('GET', '/api/desktops/kit')) return giveKit(null);
     if (at('GET', '/api/move')) {
@@ -443,7 +456,7 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
       }
       if (is('POST', 'desktops')) {
         onlyHere();
-        if (!['downloads', 'autostart'].includes(b.do)) throw new UserError('Choose what to change.');
+        if (!['downloads', 'autostart', 'alerts', 'backups'].includes(b.do)) throw new UserError('Choose what to change.');
         await manager.tellDesktop(id, { do: b.do, on: !!b.on, ...(b.do === 'downloads' && { move: typeof b.move === 'boolean' ? b.move : undefined, all: b.all === true }) }); return ok();
       }
       if (at('POST', '/api/keys')) { onlyHere(); if (b.kind === 'desktop') throw new UserError('Choose what it is for.'); return json(res, 200, { key: manager.addKey(b) }); }
@@ -467,6 +480,11 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
       if (is('POST', 'queue', 'assign')) return json(res, 200, { job: manager.assignWaiting(id, b.printerId) });
       if (is('POST', 'files')) { manager.fileInto(id, b.folder); return ok(); }
       if (is('POST', 'printers', 'out')) { manager.setOut(id, !!b.out, b.note); return ok(); }
+      if (at('POST', '/api/detect')) { onlyHere(); manager.setDetect(b); return ok(); }
+      if (at('POST', '/api/follow')) { onlyHere(); manager.setFollow(b.on); return ok(); }
+      if (at('POST', '/api/stagger')) { onlyHere(); manager.setStagger(b); return ok(); }
+      if (at('POST', '/api/queue/start')) return json(res, 200, manager.startNext(b.printers, session?.person || ''));
+      if (at('POST', '/api/detect/test')) { onlyHere(); return json(res, 200, await manager.testDetect(b)); }
       if (at('POST', '/api/spoolman')) { onlyHere(); await manager.setSpoolman(b); return ok(); }
       if (at('POST', '/api/spoolman/test')) { onlyHere(); const c = { ...manager.smConf(), ...(typeof b.url === 'string' && { url: b.url }), ...(typeof b.key === 'string' && b.key && { key: b.key }) }; return json(res, 200, await manager.testSpoolman(c)); }
       if (at('POST', '/api/spoolman/sync')) return json(res, 200, await manager.syncSpoolman());
@@ -494,6 +512,7 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
       if (is('POST', 'printers', 'errorhelp')) return json(res, 200, await manager.helpWithError(id, b.error, { again: !!b.again, question: b.question }));
       if (is('POST', 'jobs', 'advice')) return json(res, 200, await manager.advise(id, { question: b.question }));
       if (at('POST', '/api/ai/daily')) { onlyHere(); manager.scout.setDaily(b.on); return ok(); }
+      if (at('POST', '/api/ai/brands')) { onlyHere(); manager.scout.setBrands(b.brands); return ok(); }
       if (at('POST', '/api/ai/look')) { manager.scout.look(manager.dealTargets()).catch(e => console.error(`Amazon prices: ${e.message}`)); return ok(); }
       if (at('POST', '/api/goods/refresh')) { manager.catalog.again(); return ok(); }
       if (at('POST', '/api/goods/watch')) { manager.catalog.watch(b.shop, b.sku, b.on !== false); return ok(); }
@@ -545,6 +564,7 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
       if (is('POST', 'wants', 'arrived')) { manager.takeWant(id, b); return ok(); }
       if (at('POST', '/api/buttons')) { onlyHere(); manager.saveButton(b); return ok(); }
       if (is('POST', 'buttons')) { onlyHere(); manager.saveButton(b, id); return ok(); }
+      if (is('POST', 'spools', 'weigh')) { manager.weighSpool(id, b.scale, b.empty); return ok(); }
       if (is('POST', 'spools', 'dried')) { manager.driedSpool(id, b.done !== false); return ok(); }
       if (at('POST', '/api/spools')) { manager.addSpools(b); return ok(); }
       if (is('POST', 'spools')) { manager.saveSpool(b, id); return ok(); }

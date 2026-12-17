@@ -7,7 +7,8 @@ export const away = { target: '_blank', rel: 'noopener noreferrer' };
 /** A smaller copy of a shop's picture, asked for in each shop's own way. */
 export const small = (u, width) => (!u ? '' : u.includes('bblcdn') ? `${u}__op__resize,m_lfit,w_${width}__op__format,f_auto__op__quality,q_80` : `${u}?width=${width}`);
 const SITES = { us: 'www.amazon.com', eu: 'www.amazon.de', uk: 'www.amazon.co.uk', ca: 'www.amazon.ca', au: 'www.amazon.com.au' };
-export const amazonSearch = q => `https://${SITES[app.data.prefs.region]}/s?k=${encodeURIComponent(q.trim() || '3D printer filament 1.75mm')}`;
+/** Sorted by customer reviews, so well-rated filament comes first. */
+export const amazonSearch = q => `https://${SITES[app.data.prefs.region]}/s?k=${encodeURIComponent(q.trim() || '3D printer filament 1.75mm')}&s=review-rank`;
 const SHOPS = [['', 'All'], ['polymaker', 'Polymaker'], ['bambu', 'Bambu Lab'], ['amazon', 'Amazon']];
 const FAMILIES = ['PLA', 'PETG', 'ABS', 'ASA', 'TPU', 'PA', 'PC', 'PET', 'PPS', 'Support', 'Other'];
 const weight = g => (g >= 1000 ? `${g / 1000} kg` : `${g} g`);
@@ -39,7 +40,8 @@ function draw() {
   grid.replaceChildren(...[state.error && h('p', { class: 'note' }, state.error),
     state.busy && !state.items.length ? h('p', { class: 'dim' }, 'Looking…') : !state.items.length && !state.error && h('p', { class: 'dim' }, state.shop === 'amazon' ? 'Nothing saved yet. Find it on Amazon, copy its link and paste it here. It is then kept with its price, ready to buy again.' : app.data.goods.busy ? 'The shops are being read for the first time. This takes about two minutes.' : 'Nothing matches that.'),
     state.items.length > 0 && h('div', { class: 'grid small world shelf' }, state.items.map(card)), state.more && h('button', { disabled: state.busy, onclick: () => load(state.page + 1) }, 'Show more'),
-    amazon && h('div', { class: 'row amazon' }, h('a', { class: 'button', href: amazonSearch(state.q), ...away }, state.q ? `Search Amazon for "${state.q}"` : 'Search Amazon'), h('button', { onclick: () => amazonDialog() }, 'Save a product from Amazon'))].filter(Boolean));
+    amazon && h('div', { class: 'row amazon' }, h('a', { class: 'button', href: amazonSearch(state.q), ...away }, state.q ? `Search Amazon for "${state.q}"` : 'Search Amazon'), h('button', { onclick: () => amazonDialog() }, 'Save a product from Amazon')),
+    amazon && h('p', { class: 'dim small row' }, 'Best rated first: ', ...(app.data.ai?.brands?.length ? app.data.ai.brands : ['Bambu Lab', 'Polymaker', 'MarsWork']).map(b => h('a', { href: amazonSearch(`${b} filament ${state.q}`), ...away }, b)))].filter(Boolean));
 }
 
 export function goodsPanel(where) {
@@ -66,6 +68,7 @@ function itemDialog(x) {
         !v.available && h('p', { class: 'note' }, 'Sold out right now. You can still put it on the list.'),
         h('p', { class: 'dim small' }, [v.before > 0 && v.before !== v.price && `It was ${paid(v.before, v.currency)} before`, v.low < v.price && `${paid(v.low, v.currency)} was the lowest in 90 days`, v.since && `Prices kept since ${new Date(v.since).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })}`].filter(Boolean).join('. ')),
         h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: v.watched, onchange: async e => { const on = e.target.checked; try { await api('POST', '/api/goods/watch', { shop: v.shop, sku: v.sku, on }); v.watched = on; toast(on ? 'You get an alert when it is cheaper, as part of the maintenance alerts.' : 'No longer followed.'); } catch (err) { e.target.checked = !on; toast(err.message); } } }), h('span', null, 'Tell me when it gets cheaper')),
+        v.ratings > 0 && h('p', { class: 'small' }, `★ ${v.rating.toFixed(1)} from ${v.ratings.toLocaleString()} ratings on Amazon`, v.rating < 4 && h('span', { class: 'pill warn' }, 'Low rated')),
         x.shop === 'amazon' && h('div', { class: 'row' }, h('button', { onclick: () => amazonDialog(v) }, 'Edit'), h('button', { class: 'danger', onclick: () => ask(`Forget ${v.name}?`, 'It is removed from your saved Amazon products. Your shopping list stays as it is.', 'Forget it', async () => { await api('POST', '/api/goods/amazon/drop', { sku: v.sku }); load(); }) }, 'Forget it'))].filter(Boolean));
     };
     const paint = () => {

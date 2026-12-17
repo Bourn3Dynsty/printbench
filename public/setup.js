@@ -23,7 +23,7 @@ export async function loadSetup() {
   } catch (e) { $('.setup')?.replaceChildren(h('p', { class: 'error' }, e.message)); return; }
   $('.setup')?.replaceChildren(...[app.me.admin && printersCard(), app.me.admin && friendsCard(loadSetup), bambu, desk, programs, app.me.person && ownPasswordCard(() => hooks.signedOut()), lookCard(), app.me.admin && printingCard(), app.me.admin && presetCard(), app.me.admin && costCard(),
     ...(st.web ? [appCard(st), alertCard(st, sub, loadSetup), app.me.admin && people, devicesCard(st), app.me.admin && passwordCard(), signOutCard(st)]
-      : st.local ? [phoneCard(st), alertCard(st, sub, loadSetup), people, devicesCard(st), st.autostart !== null && startCard(st)] : [appCard(st), alertCard(st, sub, loadSetup), signOutCard(st)]), hooks2 && hookCard(hooks2), home, app.me.admin && logCard(), app.me.admin && moveCard(), app.me.admin && systemCard()].filter(Boolean));
+      : st.local ? [phoneCard(st), alertCard(st, sub, loadSetup), people, devicesCard(st), st.autostart !== null && startCard(st)] : [appCard(st), alertCard(st, sub, loadSetup), signOutCard(st)]), hooks2 && hookCard(hooks2), home, app.me.admin && logCard(), app.me.admin && moveCard(), app.me.admin && staggerCard(), app.me.admin && detectCard(), app.me.admin && systemCard()].filter(Boolean));
 }
 
 function printersCard() {
@@ -34,6 +34,44 @@ function printersCard() {
   h('div', null, h('button', { onclick: addPrinter }, 'Add printer')));
 }
 
+/** Failure detection with your own Obico ML server. */
+function detectDialog() {
+  const c = app.data.detect, printers = app.data.printers.filter(p => app.data.models[p.model]?.camera !== false);
+  const url = h('input', { name: 'url', type: 'url', maxlength: '300', value: c.url, placeholder: 'http://192.168.1.10:3333', autocomplete: 'off' });
+  const said = h('p', { class: 'dim small', role: 'status' });
+  const sw = (name, label, note, on) => h('label', { class: 'line' }, h('span', null, label, note && h('small', null, note)), h('input', { type: 'checkbox', role: 'switch', name, checked: on }));
+  open('Failure detection', [
+    h('p', { class: 'dim' }, "While a printer prints, its camera picture goes to your own Obico ML server every 20 seconds, which looks for spaghetti and other failures. Several bad looks in a row send an alert. It uses the ml_api container of a self-hosted Obico; the pictures stay on your network."),
+    sw('on', 'Watch prints for failures', '', c.on),
+    field('Obico ML server', url, 'The ml_api container, usually port 3333.'), h('div', { class: 'row' }, h('button', { type: 'button', onclick: async () => { said.textContent = 'Asking…'; try { await api('POST', '/api/detect/test', { url: url.value }); said.textContent = 'The Obico ML server answers.'; } catch (e) { said.textContent = e.message; } } }, 'Test')), said,
+    field("Print Bench's address, as Obico reaches it", h('input', { name: 'sees', type: 'url', maxlength: '300', value: c.sees || location.origin, required: true }), 'Obico fetches each picture from here, with a link that works once. On the same server, the server\'s own network address works.'),
+    field('How sensitive', select('level', [['low', 'Low: fewer false alarms'], ['medium', 'Medium'], ['high', 'High: catches failures sooner']], c.level)),
+    sw('pause', 'Pause the print too', 'Otherwise only the alert. A false alarm then pauses a good print, so try it with alerts first.', c.pause),
+    printers.length > 1 && h('fieldset', { class: 'stack' }, h('legend', null, 'Printers'), printers.map(p => h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'printer', value: String(p.id), checked: !c.printers.length || c.printers.includes(p.id) }), h('span', null, p.name)))),
+  ], 'Save', async d => {
+    const picked = d.getAll('printer').map(Number);
+    await api('POST', '/api/detect', { on: d.get('on') === 'on', url: d.get('url'), sees: d.get('sees'), level: d.get('level'), pause: d.get('pause') === 'on', printers: picked.length === printers.length ? [] : picked });
+    toast('Saved.');
+  });
+}
+/** Starting printers one after another, for when they share a circuit. */
+function staggerCard() {
+  const c = app.data.stagger;
+  if (!c) return null;
+  const mins = h('select', { 'aria-label': 'Minutes between starts', onchange: act(() => api('POST', '/api/stagger', { minutes: +mins.value })) }, [1, 2, 3, 5, 8, 10, 15].map(n => h('option', { value: n }, `${n} min`)));
+  mins.value = c.minutes;
+  return card('Staggered starts', h('p', { class: 'dim' }, 'Heating a bed draws the most power. When several prints start together (Start next prints, planned starts, or one after another by hand), each waits until the printer before it has had time to heat, so they don\'t trip a breaker together.'),
+    h('label', { class: 'line' }, h('span', null, 'Start printers one after another'), h('input', { type: 'checkbox', role: 'switch', checked: c.on, onchange: act(() => api('POST', '/api/stagger', { on: !c.on })) })),
+    c.on && h('label', { class: 'line' }, h('span', null, 'Time between starts', h('small', null, 'About how long your hottest bed takes to heat. 3 min suits most.')), mins));
+}
+function detectCard() {
+  const c = app.data.detect;
+  if (!c) return null;
+  const watched = app.data.printers.filter(p => p.watch);
+  return card('Failure detection', h('p', { class: 'dim' }, c.on ? `On. ${c.pause ? 'Alerts and pauses' : 'Alerts'} when a print looks like it failed.` : 'Spot spaghetti and failed prints from the camera, with your own Obico ML server.'),
+    watched.length > 0 && h('ul', { class: 'queue' }, watched.map(p => h('li', { class: 'row between' }, h('span', null, p.name), h('span', { class: p.watch.flagged ? 'note' : 'dim small' }, p.watch.flagged ? `Looks like a failure (${p.watch.score}%)` : `Looks fine (${p.watch.score}%)`)))),
+    h('div', null, h('button', { onclick: detectDialog }, c.on ? 'Settings' : 'Set up')));
+}
 const mb = n => (n === null || n === undefined ? '–' : n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(n / 1e6, n ? 0.1 : 0).toFixed(1)} MB`);
 /** What Print Bench runs on. "Copy for a bug report" leaves out names, addresses and keys. */
 function systemCard() {

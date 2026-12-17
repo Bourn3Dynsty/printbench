@@ -23,7 +23,7 @@ const lowAt = () => app.data.prefs.lowSpool;
 const groupsOf = list => [...Map.groupBy(list, keyOf).values()];
 const left = list => list.reduce((a, s) => a + s.remaining, 0);
 
-export const filamentKey = () => [app.data.spoolman, app.data.spools, app.data.uses, app.data.prefs.lowSpool, app.data.prefs.price, app.data.history[0]?.ended, app.data.printers.map(p => [p.id, p.name, p.status.slots?.map(s => [s.id, s.label, s.type, s.color, s.name, s.uuid])])];
+export const filamentKey = () => [app.data.spoolman, app.data.follow, app.data.swaps, app.data.spools, app.data.uses, app.data.prefs.lowSpool, app.data.prefs.price, app.data.history[0]?.ended, app.data.printers.map(p => [p.id, p.name, p.status.slots?.map(s => [s.id, s.label, s.type, s.color, s.name, s.uuid])])];
 
 /** Starts tracking everything the printers say is loaded, with the weight they report. */
 async function trackAll(list) {
@@ -35,6 +35,19 @@ async function trackAll(list) {
     done++;
   }
   toast(`${n(done, 'spool')} added. Check the names and weights when you have a moment.`);
+}
+/** What the printers changed on your spool list lately, and the switch for it. */
+function followPanel() {
+  const { data } = app, f = data.follow, swaps = data.swaps || [];
+  if (!f || !data.printers.length) return null;
+  const when = t => new Date(t).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+  return h('section', { class: 'panel follow', 'aria-label': 'Follows the printers' }, h('details', { open: swaps.length > 0 && Date.now() - swaps[0].at < 3600e3 },
+    h('summary', null, h('b', null, f.on ? 'Follows what is loaded' : 'Not following what is loaded'), swaps.length > 0 && h('span', { class: 'count' }, String(swaps.length))),
+    h('p', { class: 'dim small' }, 'Your printers say what is in each slot. A Bambu Lab spool with its tag is known for sure, in any slot of any printer. Other spools are matched by material and color: when one is loaded, a spool from the shelf that fits is put there, and one taken out goes back on the shelf.'),
+    h('label', { class: 'line' }, h('span', null, 'Move spools when the printers report a change'), h('input', { type: 'checkbox', role: 'switch', checked: f.on, onchange: act(() => api('POST', '/api/follow', { on: !f.on })) })),
+    swaps.length ? h('ul', { class: 'swaps' }, swaps.slice(0, 10).map(x => h('li', { class: 'row between' }, h('span', { class: 'grow' }, x.text), h('span', { class: 'dim small num' }, when(x.at)),
+      x.spool && data.spools.some(s => s.id === x.spool) && h('button', { class: 'small', onclick: () => moveDialog(data.spools.find(s => s.id === x.spool)) }, 'Not right?'))))
+      : h('p', { class: 'dim small' }, 'Nothing moved yet.')));
 }
 function loadedPanel() {
   const { data } = app, list = untracked(data);
@@ -64,8 +77,20 @@ function moreDialog(s, all) {
     !more && item('edit', 'Edit', () => spoolDialog(app.data, s)), !more && item('printers', 'Say where it is', () => moveDialog(s)), item('label', all.length > 1 ? 'Print labels' : 'Print a label', () => labelDialog(all)),
     item('shop', 'Buy it again', async () => { dialog.close(); await buyAgain('spool', s)({ currentTarget: {} }); }),
     item('shop', 'Order on Amazon', () => { dialog.close(); orderOnAmazon(s)(); }),
+    !more && item('filament', 'Weigh it', () => weighDialog(s)),
     !more && item('check', 'It was dried today', act(async () => { await api('POST', `/api/spools/${s.id}/dried`, {}); dialog.close(); toast('Noted.'); })),
     !more && item('trash', 'Delete', () => ask(`Delete ${s.name}?`, 'It is removed from your filament list.', 'Delete spool', () => api('DELETE', `/api/spools/${s.id}`)))), h('button', { onclick: () => dialog.close() }, 'Close'));
+}
+/** On a scale: what it shows, less the empty spool, is what is left. */
+function weighDialog(s) {
+  const scale = h('input', { name: 'scale', type: 'number', min: '1', max: '25000', step: '1', required: true, inputmode: 'decimal', autofocus: true });
+  const empty = h('input', { name: 'empty', type: 'number', min: '0', max: '20000', step: '1', required: true, inputmode: 'decimal', value: s.empty || '' });
+  const out = h('p', { class: 'dim small num' }), say = () => { out.textContent = scale.value && empty.value !== '' ? `That leaves ${grams(Math.max(0, scale.value - empty.value))} of filament. It now says ${grams(Math.max(0, s.remaining - (s.using || 0)))}.` : `It now says ${grams(Math.max(0, s.remaining - (s.using || 0)))} is left.`; };
+  for (const i of [scale, empty]) i.addEventListener('input', say);
+  say();
+  open(`Weigh ${s.name}`, [field('Weight on the scale (g)', scale, 'The spool with its filament. It can stay in the printer, even while it prints.'),
+    field('Empty spool (g)', empty, s.empty ? 'Kept from last time.' : 'Weigh an empty spool of the same kind once, or look it up from the maker. Kept for next time.'), out],
+  'Save', d => api('POST', `/api/spools/${s.id}/weigh`, { scale: +d.get('scale'), empty: +d.get('empty') }));
 }
 /** One more of the same, full and on the shelf. */
 const another = s => open(`Add another ${s.name}`, [field('How many', h('input', { name: 'count', type: 'number', min: '1', max: '20', value: '1', required: true, inputmode: 'numeric' })), field('Shelf or box', h('input', { name: 'place', maxlength: '40', value: s.printer_id ? '' : s.place, placeholder: 'Optional' })), h('p', { class: 'dim small' }, `Full spools of ${grams(s.total)}.`)], 'Add',
@@ -84,11 +109,12 @@ function groupCard(list) {
     h('p', { class: 'dim small' }, line)));
 }
 function spoolCard(s) {
-  const p = printerOf(s), sl = slotOf(s), part = s.remaining / s.total * 100;
+  const p = printerOf(s), sl = slotOf(s), now = Math.max(0, s.remaining - (s.using || 0)), part = now / s.total * 100;
   return h('article', { class: 'card spool one', 'aria-label': s.name }, h('div', { class: 'spoolpic' }, spoolArt(s.color, part), h('span', { class: 'pill' }, `#${s.id}`), iconButton('setup', `More for ${s.name}`, () => moreDialog(s, [s]), { small: true, cls: 'bare' })),
     h('section', { class: 'stack' }, h('div', null, h('h3', { class: 'clip' }, h('button', { class: 'title', title: s.name, onclick: () => spoolDialog(app.data, s) }, inner(s))), h('p', { class: 'dim small clip' }, [s.brand, s.material, tempText(s)].filter(Boolean).join(' · '))),
       h('div', { class: 'left', color: s.color, role: 'img', 'aria-label': `${Math.round(part)}% left` }, h('i', { style: `width:${Math.min(100, part)}%` })),
-      h('p', { class: 'row between small num' }, h('span', null, `${grams(s.remaining)} of ${grams(s.total)}`), s.remaining <= lowAt() ? h('span', { class: 'pill warn' }, 'Running low') : h('span', { class: 'dim' }, `${Math.round(part)}%`)),
+      s.using > 0 && h('p', { class: 'small using num' }, icon('printers'), ` Printing now: ${grams(s.using)} used so far`),
+      h('p', { class: 'row between small num' }, h('span', null, `${grams(now)} of ${grams(s.total)}`), now <= lowAt() ? h('span', { class: 'pill warn' }, 'Running low') : h('span', { class: 'dim' }, `${Math.round(part)}%`)),
       h('div', { class: p ? 'spot in' : 'spot' }, h('p', { class: 'clip' }, icon(p ? 'printers' : 'projects'), h('b', null, p ? p.name : s.place || 'On the shelf'), sl && h('span', { class: 'dim' }, ` ${sl.label}`)),
         h('div', { class: 'row' }, p ? [h('button', { 'aria-label': `Go to ${p.name}`, onclick: () => app.go(`printer/${p.id}`) }, 'Go to printer'), h('button', { class: 'danger', 'aria-label': `${s.name} is out of ${p.name}`, onclick: act(() => api('POST', `/api/spools/${s.id}/place`, {})) }, 'Taken out')] : h('button', { 'aria-label': `Say where ${s.name} is`, onclick: () => moveDialog(s) }, 'Put in a printer'))),
       (s.dried || s.note) && h('p', { class: 'dim small clip', title: s.note }, [s.dried && `Dried ${new Date(s.dried).toLocaleDateString([], { day: 'numeric', month: 'short' })}`, s.note].filter(Boolean).join(' · '))));
@@ -100,7 +126,7 @@ const receive = () => {
 };
 export function filamentPage() {
   const { spools } = app.data;
-  if (!spools.length) return [spoolmanPanel(), loadedPanel(), h('div', { class: 'empty' }, icon('filament'), h('h2', null, 'Keep track of what is left'), h('p', { class: 'dim' }, 'Pick a spool from the brand list and say which slot it is in. Each print started here takes its weight off the total.'), h('button', { class: 'primary', onclick: () => spoolDialog(app.data) }, 'Add spool'))].filter(Boolean);
+  if (!spools.length) return [spoolmanPanel(), loadedPanel(), followPanel(), h('div', { class: 'empty' }, icon('filament'), h('h2', null, 'Keep track of what is left'), h('p', { class: 'dim' }, 'Pick a spool from the brand list and say which slot it is in. Each print started here takes its weight off the total.'), h('button', { class: 'primary', onclick: () => spoolDialog(app.data) }, 'Add spool'))].filter(Boolean);
   const top = h('div'), brands = h('div', { class: 'mats', role: 'group', 'aria-label': 'Brand' }), kinds = h('div', { class: 'mats', role: 'group', 'aria-label': 'Material' }), grid = h('div'), head = h('div', { class: 'row between wrap grouphead' });
   if (view.group && !spools.some(s => keyOf(s) === view.group)) view.group = '';
   const pick = (box, k, list) => box.replaceChildren(...[...Map.groupBy(spools, list)].sort((a, b) => b[1].length - a[1].length).map(([name, all]) => h('button', { 'aria-pressed': view[k] === name ? 'true' : 'false', onclick: () => { view[k] = view[k] === name ? '' : name; view.group = ''; draw(); } }, h('b', null, name), h('small', { class: 'dim num' }, `${n(all.length, 'spool')}, ${grams(left(all))}`))));
@@ -118,7 +144,7 @@ export function filamentPage() {
   const places = [...new Set(spools.map(placeOf))].sort();
   if (view.where && !places.includes(view.where)) view.where = '';
   draw();
-  return [spoolmanPanel(), loadedPanel(), h('div', { class: 'find full' }, icon('search'), h('input', { type: 'search', 'aria-label': 'Search spools', placeholder: 'Search materials, colors or places', value: view.q, autocomplete: 'off', oninput: e => { view.q = e.target.value; draw(); } })),
+  return [spoolmanPanel(), loadedPanel(), followPanel(), h('div', { class: 'find full' }, icon('search'), h('input', { type: 'search', 'aria-label': 'Search spools', placeholder: 'Search materials, colors or places', value: view.q, autocomplete: 'off', oninput: e => { view.q = e.target.value; draw(); } })),
     h('div', { class: 'row toolbar filters' }, select('sort', [['new', 'Newest'], ['name', 'Name'], ['low', 'Least left']], view.sort, { 'aria-label': 'Order', class: 'bytag', onchange: e => { view.sort = e.target.value; keep('spoolsort', view.sort); draw(); } }), select('where', [['', 'All places'], ...places.map(p => [p, p])], view.where, { 'aria-label': 'Place', class: 'bytag', onchange: e => { view.where = e.target.value; draw(); } }), h('span', { class: 'grow' }),
       choices('View', [['groups', [icon('layers'), h('span', { class: 'sr' }, 'Grouped')]], ['spools', [icon('all'), h('span', { class: 'sr' }, 'Every spool')]]], view.as, v => { view.as = v; view.group = ''; keep('spoolview', v); app.render(true); }, 'choices dark'), h('button', { onclick: receive }, 'Filament received')),
     top, brands, kinds, head, grid].filter(Boolean);

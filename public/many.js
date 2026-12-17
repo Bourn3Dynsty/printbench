@@ -45,3 +45,25 @@ export function manyDialog(f) {
   plate.addEventListener('change', () => { submit.disabled = hooks.look; draw(); });
   draw();
 }
+
+/** The next print on every free printer at once, or on one (only). Each bed is ticked by itself. */
+export async function nextDialog(only) {
+  let plan; try { plan = (await api('GET', '/api/queue/next')).printers; } catch (e) { return toast(e.message); }
+  const of = id => app.data.printers.find(p => p.id === id), list = plan.filter(x => of(x.id) && (!only || x.id === only));
+  const can = list.filter(x => !x.why), out = list.filter(x => x.why), { stagger } = app.data;
+  if (!can.length) return show(only ? `Nothing to start on ${of(only).name}` : 'Nothing to start', h('p', null, out.length ? out.map(x => `${of(x.id).name}: ${x.why}.`).join(' ') : 'There are no printers.'), h('button', { class: 'primary', onclick: () => dialog.close() }, 'OK'));
+  const { submit } = open(only ? `Start the next print on ${of(only).name}?` : 'Start the next prints', [
+    h('p', null, only ? 'Tick when you can see the bed is empty.' : 'Each free printer gets the next print that suits it: its own queue first, then the shared queue. Tick only printers whose bed you can see is empty.'),
+    h('div', { class: 'beds' }, can.map(x => { const p = of(x.id); return h('section', { class: 'bed' }, liveView(p, true), h('label', { class: 'check' }, h('input', { type: 'checkbox', name: `p${p.id}` }),
+      h('span', null, h('b', null, `${p.name}: ${x.name}`), h('small', { class: 'dim' }, [`Plate ${x.plate}`, x.seconds && time(x.seconds), x.use && `uses ${x.use}`].filter(Boolean).join(' · '), '. The bed is empty and the plate is on.')))); })),
+    out.length > 0 && h('p', { class: 'dim small' }, `Left out: ${out.map(x => `${of(x.id).name} (${x.why})`).join(', ')}.`),
+    can.length > 1 && h('p', { class: 'dim small' }, stagger?.on ? `They start ${stagger.minutes} min apart, as set under Settings, so the beds don't all heat at once.` : 'They all start at once. To spread them out, turn on staggered starts under Settings.'),
+  ], only ? 'Start' : 'Start these', async d => {
+    const printers = can.filter(x => d.get(`p${x.id}`)).map(x => x.id);
+    if (!printers.length) throw new Error('Tick at least one printer whose bed is empty.');
+    const { started, failed } = await api('POST', '/api/queue/start', { printers });
+    if (started.length) toast(`Starting ${started.join(', ')}`);
+    if (failed.length) setTimeout(() => show('Some printers did not start', h('ul', { class: 'queue' }, failed.map(x => h('li', null, h('p', null, h('b', null, x.name)), h('p', { class: 'dim small' }, x.error)))), h('button', { class: 'primary', onclick: () => dialog.close() }, 'OK')));
+  });
+  if (hooks.look) submit.disabled = true;
+}

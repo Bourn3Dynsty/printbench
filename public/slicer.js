@@ -6,6 +6,8 @@ import { startDialog, queueDialog } from './jobs.js';
 import { layerDialog } from './viewer.js';
 import { pickFilament } from './match.js';
 
+/** The editor reads STL, OBJ and 3MF itself, so it works on any device. */
+export const canArrange = s => /\.(stl|obj|3mf)$/i.test(s.name);
 export const canSlice = s => /\.(stl|obj|3mf)$/i.test(s.name) && ['owner', 'operator'].includes(app.me.role);
 const placed = w => (w || (app.me.web ? 'the server' : 'this PC'));
 const usable = () => app.data.printers.filter(p => app.data.sliceModels.includes(p.model));
@@ -17,9 +19,9 @@ function noSlicer() {
     h('ul', { class: 'plain' }, h('li', null, app.me.web ? 'Connect your main PC under Settings, Your desktop. It slices whenever it is on.' : 'Install them on this PC.'), app.me.web && h('li', null, 'Or slice on the server, so your PC can stay off: on the server, in the Print Bench folder, run ', h('code', null, 'git pull'), ' and then ', h('code', null, 'docker compose --profile slicer up -d --build'), '. The first start downloads about 330 MB, and the server slicer shows up here a minute later. Use that same command for updates from then on.'))), h('button', { class: 'primary', onclick: () => dialog.close() }, 'Close'));
 }
 
-/** then: 'print' opens the print sheet when it is sliced, 'queue' adds it to the queue. */
-export async function sliceDialog(s, printerId, then = 'print') {
-  const list = usable();
+/** then: 'print' opens the print sheet when it is sliced, 'queue' adds it to the queue. laid: what the plate editor laid out, for one kind of printer. */
+export async function sliceDialog(s, printerId, then = 'print', laid = null) {
+  const list = usable().filter(p => !laid || p.model === laid.model);
   if (!list.length) return app.data.printers.length ? noSlicer() : toast('Add a printer first.');
   let look; try { look = await api('GET', `/api/shapes/${s.id}/slice`); } catch (e) { return toast(e.message); }
   const was = remember('last') || {}, num = (name, v, min, max) => h('input', { name, type: 'number', min: String(min), max: String(max), value: String(v), required: true, inputmode: 'numeric' });
@@ -47,21 +49,23 @@ export async function sliceDialog(s, printerId, then = 'print') {
     quality.value = (choices.qualities.find(q => q.name === was.quality) || choices.qualities.find(q => q.usual) || choices.qualities.find(q => /^0\.20mm Standard/.test(q.label)) || choices.qualities[0])?.name || '';
     box.replaceChildren(...rows()); by.textContent = `${choices.slicer} does the slicing on ${placed(choices.where)}, with its own settings for this printer.`; submit.disabled = false;
   };
-  const { submit } = open(`Slice ${s.name}`, [
+  const { submit } = open(laid ? `Slice ${s.name} as laid out` : `Slice ${s.name}`, [
     h('div', { class: 'pair' }, field('Printer', where), field('Nozzle', nozzle)), field('Quality', quality), box,
     h('div', { class: 'pair' }, field('Supports', select('support', [['none', 'None'], ['tree', 'Tree'], ['normal', 'Normal']], 'none'), 'Needed under parts that hang in the air.'), field('Infill (%)', num('infill', was.infill ?? 15, 0, 100))),
-    h('div', { class: 'pair' }, field('Copies', num('copies', 1, 1, 50)), field('Size (%)', num('scale', 100, 10, 1000))),
-    look.plates > 1 && field('Plate', select('plate', Array.from({ length: look.plates }, (_, i) => [i + 1, `Plate ${i + 1}`]), 1)),
+    laid ? h('p', { class: 'dim small' }, `${laid.layout.length} ${laid.layout.length === 1 ? 'part' : 'parts'}, where you put ${laid.layout.length === 1 ? 'it' : 'them'} on the plate.`)
+      : [h('div', { class: 'pair' }, field('Copies', num('copies', 1, 1, 50)), field('Size (%)', num('scale', 100, 10, 1000))), canArrange(s) && h('button', { type: 'button', class: 'link', onclick: () => import('./plate.js').then(m => { dialog.close(); m.plateEditor(s, { printerId: printer().id }); }) }, 'Or arrange the parts on the plate yourself')],
+    !laid && look.plates > 1 && field('Plate', select('plate', Array.from({ length: look.plates }, (_, i) => [i + 1, `Plate ${i + 1}`]), 1)),
     h('details', { class: 'stack' }, h('summary', null, 'More'), h('div', { class: 'pair' }, field('Walls', num('walls', was.walls ?? 2, 1, 10)), field('Brim', select('brim', [['auto', 'When needed'], ['none', 'None'], ['wide', 'Always']], 'auto'))),
       field('Build plate', select('bed', [['Textured PEI Plate', 'Textured PEI'], ['High Temp Plate', 'Smooth PEI or high temperature'], ['Cool Plate', 'Cool plate'], ['Engineering Plate', 'Engineering plate']], was.bed || 'Textured PEI Plate'), 'It sets the bed temperature, so pick the one that is on the printer.'),
-      h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'turn' }), h('span', null, 'Turn the model so it needs the least support'))),
+      !laid && h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'turn' }), h('span', null, 'Turn the model so it needs the least support'))),
     h('label', { class: 'switch' }, h('input', { type: 'checkbox', name: 'go', checked: then === 'queue' || was.go !== false }), then === 'queue' ? h('span', { class: 'grow' }, 'Add to the queue when it is sliced', h('small', { class: 'dim' }, 'Asks which printer, how many copies and by when, as soon as the file is ready.')) : h('span', { class: 'grow' }, 'Print when it is sliced', h('small', { class: 'dim' }, 'Opens the print sheet as soon as the file is ready.'))),
     by,
   ], 'Slice', async d => {
     const p = printer(), slots = p.status.slots || [];
     const filaments = parts.map((c, i) => { const x = d.get(`slot${i}`) === '' ? null : slots.find(y => String(y.id) === d.get(`slot${i}`)); return { name: d.get(`kind${i}`), color: x?.color || c.color || '#808080', ...(x && { slot: x.id }) }; });
-    const b = { printerId: p.id, nozzle: d.get('nozzle'), quality: d.get('quality'), support: d.get('support'), infill: +d.get('infill'), copies: +d.get('copies'), scale: +d.get('scale'), walls: +d.get('walls'), brim: d.get('brim'), bed: d.get('bed'), turn: !!d.get('turn'), plate: +(d.get('plate') || 1), filaments };
+    const b = { printerId: p.id, nozzle: d.get('nozzle'), quality: d.get('quality'), support: d.get('support'), infill: +d.get('infill'), copies: laid ? 1 : +d.get('copies'), scale: laid ? 100 : +d.get('scale'), walls: +d.get('walls'), brim: d.get('brim'), bed: d.get('bed'), turn: !!d.get('turn'), plate: laid?.plate || +(d.get('plate') || 1), filaments, ...(laid && { layout: laid.layout }) };
     const { id } = await api('POST', `/api/shapes/${s.id}/slice`, b);
+    laid?.started();
     remember('last', { printerId: p.id, quality: b.quality, infill: b.infill, walls: b.walls, bed: b.bed, go: then === 'queue' ? was.go : !!d.get('go') });
     setTimeout(() => waitDialog(id, s.name, d.get('go') ? then : false)); // once this dialog has closed
   });

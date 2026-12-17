@@ -16,6 +16,8 @@ const named = (b, unit) => (unit === 'month' ? b.from.toLocaleDateString([], { m
   : unit === 'week' ? `Week of ${b.from.toLocaleDateString([], { month: 'short', day: 'numeric' })}` : b.from.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }));
 const short = (b, unit) => b.from.toLocaleDateString([], unit === 'month' ? { month: 'short' } : { month: 'short', day: 'numeric' });
 
+/** How much longer (or shorter) prints really take on a printer than the slicer says, from its last finished prints. */
+const paceText = id => { const x = app.data.printers.find(p => p.id === id)?.pace; if (!x) return '–'; const d = Math.round((x.pace - 1) * 100); return `${d > 0 ? '+' : ''}${d}%`; };
 const panel = (title, ...kids) => h('section', { class: 'panel', 'aria-label': title }, h('h2', null, title), kids);
 
 /** Round numbers for the side of the chart, in the unit it is read in. */
@@ -76,7 +78,7 @@ function body() {
       h('div', { class: 'row between wrap' }, h('h2', null, `By ${t.unit}`), choices('What to show', MEASURES, view.measure, v => { view.measure = v; draw(); })),
       chart(t), h('details', null, h('summary', null, 'Show as a table'), table([t.unit[0].toUpperCase() + t.unit.slice(1), 'Prints:num', 'Print time:num', 'Filament:num'], t.buckets.filter(b => b.prints).map(b => [named(b, t.unit), String(b.prints), time(b.seconds), grams(b.grams)])))),
     h('div', { class: 'halves' },
-      panel('By printer', ranked(t.printers.map(p => ({ name: names.get(p.id), value: p.seconds, p })), x => time(x.p.seconds)), table(['Printer', 'Prints:num', 'Success:num', 'In use:num'], t.printers.map(p => [names.get(p.id), String(p.prints), p.rate === null ? '–' : `${p.rate}%`, `${Math.min(100, Math.round(p.seconds / (t.span * 86400) * 100))}%`]))),
+      panel('By printer', ranked(t.printers.map(p => ({ name: names.get(p.id), value: p.seconds, p })), x => time(x.p.seconds)), table(['Printer', 'Prints:num', 'Success:num', 'In use:num', 'Real time vs slicer:num'], t.printers.map(p => [names.get(p.id), String(p.prints), p.rate === null ? '–' : `${p.rate}%`, `${Math.min(100, Math.round(p.seconds / (t.span * 86400) * 100))}%`, paceText(p.id)]))),
       panel('By material', t.materials.length ? ranked(t.materials.map(([name, g]) => ({ name, value: g, note: priced && `About ${money(g)}` })), x => grams(x.value)) : h('p', { class: 'dim' }, 'None of these prints said which filament they used.'))),
     trendsPanel(rows, view),
     (t.failed > 0 && (t.typeRates.length > 1 || t.timeRates.length > 1)) && h('div', { class: 'halves' },

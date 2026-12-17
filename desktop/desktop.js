@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
+import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -50,7 +51,7 @@ export class Desktop {
     this.say(`Sent ${query.name}`);
   }
   async state() {
-    return JSON.stringify({ service: this.service, slicers: (await this.launcher.list()).map(s => s.id), slices: await this.slicer.models().catch(() => []), downloads: !!this.dl().since, move: !!this.dl().move, folder: this.sendDir, bad: this.inboxView().bad, version: this.version, autostart: this.autostart.file ? this.autostart.on : null });
+    return JSON.stringify({ service: this.service, slicers: (await this.launcher.list()).map(s => s.id), slices: await this.slicer.models().catch(() => []), downloads: !!this.dl().since, move: !!this.dl().move, alerts: this.config.alerts !== false, backups: this.config.backups !== false, kept: this.newestKept() || '', folder: this.sendDir, bad: this.inboxView().bad, version: this.version, autostart: this.autostart.file ? this.autostart.on : null });
   }
   changed() { if (this.online) this.state().then(s => this.call('/desktop/state', s)).catch(() => {}); }
 
@@ -72,12 +73,14 @@ export class Desktop {
   take(m) {
     if (m.do === 'hello') { this.online = true; this.told = false; this.say(`Connected to ${this.config.url}`); return; }
     if (m.do === 'replaced') { this.replaced = true; return; }
+    if (m.do === 'alert') { if (this.config.alerts !== false && !this.service) this.notify(String(m.title || 'Print Bench'), String(m.body || '')); return; }
     this.act(m).then(result => this.call('/desktop/done', JSON.stringify({ ref: m.ref, result })), e => this.call('/desktop/done', JSON.stringify({ ref: m.ref, error: e.again ? 'The model could not be fetched.' : e.message }))).catch(() => {});
   }
   async act(m) {
     if (this.service && !['slice', 'choices'].includes(m.do)) throw new UserError('The slicer on the server only slices.');
     if (m.do === 'downloads') return this.watchDownloads(!!m.on, Date.now(), { move: m.move, all: m.all === true });
     if (m.do === 'autostart') { this.autostart.turn(!!m.on); return this.changed(); }
+    if (m.do === 'alerts' || m.do === 'backups') { this.config[m.do] = !!m.on; this.save(); if (m.do === 'backups' && m.on) this.nextBackup = 0; return this.changed(); }
     if (m.do === 'choices') return this.slicer.choices(m.model, m.nozzle);
     if (!['open', 'slice'].includes(m.do)) throw new UserError('Update Print Bench Desktop to do this.');
     const name = String(m.name || '');
@@ -105,7 +108,7 @@ export class Desktop {
   saveDl() { this.config.downloads = this.dl(); this.save(); }
   async bringIn(tmp, name, folder, site) { await this.send(tmp, { name, folder, site, from: 'download' }); }
   async takeSliced(tmp, name, folder) { await this.send(tmp, { name, folder, from: 'folder' }); }
-  skips(folder) { return folder === 'Sent' || folder === 'From Downloads'; }
+  skips(folder) { return folder === 'Sent' || folder === 'From Downloads' || folder === 'Backups'; }
   /** What was sent is kept, out of the way. */
   putAway(file, name) {
     const dir = path.join(this.sendDir, 'Sent'); fs.mkdirSync(dir, { recursive: true });
@@ -115,7 +118,39 @@ export class Desktop {
   }
   async sweep(now) {
     if (!this.online || this.service) return;
-    for (const f of ['sweepInbox', 'sweepDownloads']) await this[f](now).catch(e => { if (!e.again) this.say(e.message); });
+    for (const f of ['sweepInbox', 'sweepDownloads', 'keepBackup']) await this[f](now).catch(e => { if (!e.again) this.say(e.message); });
+  }
+
+  // ---- a copy of the server's data on this PC, in case the server's disk fails
+  backupDir() { return path.join(this.sendDir, 'Backups'); }
+  keptBackups() { try { return fs.readdirSync(this.backupDir()).filter(f => /^printbench-\d{4}-\d\d-\d\d\.db$/.test(f)).sort(); } catch { return []; } }
+  newestKept() { return this.keptBackups().pop()?.slice(11, 21); }
+  /** Every few hours: fetches the server's newest daily copy if this PC doesn't have it, and keeps the last 14. */
+  async keepBackup(now = Date.now()) {
+    if (this.config.backups === false || now < (this.nextBackup || 0)) return;
+    this.nextBackup = now + 6 * 3600000;
+    const r = await this.call('/desktop/backup', JSON.stringify({ have: this.keptBackups() }));
+    if (r.status === 204) return;
+    const name = r.headers.get('x-name') || '';
+    if (!/^printbench-\d{4}-\d\d-\d\d\.db$/.test(name)) { await r.body?.cancel(); return; }
+    fs.mkdirSync(this.backupDir(), { recursive: true });
+    const tmp = path.join(this.backupDir(), `${name}.part`);
+    try { await pipeline(Readable.fromWeb(r.body), fs.createWriteStream(tmp)); fs.renameSync(tmp, path.join(this.backupDir(), name)); } finally { fs.rmSync(tmp, { force: true }); }
+    for (const old of this.keptBackups().slice(0, -14)) fs.rmSync(path.join(this.backupDir(), old), { force: true });
+    this.say(`Kept a copy of Print Bench's data from ${name.slice(11, 21)}`); this.changed();
+  }
+
+  /** A notification on this PC. The words go as environment values, never into a command line. */
+  notify(title, body) {
+    if (this.notifier) return this.notifier(title, body);
+    const env = { ...process.env, PB_TITLE: title.slice(0, 120), PB_BODY: body.slice(0, 300) };
+    let p;
+    if (process.platform === 'win32') {
+      const ps = "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null; $t = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02); $x = $t.GetElementsByTagName('text'); $x.Item(0).AppendChild($t.CreateTextNode($env:PB_TITLE)) > $null; $x.Item(1).AppendChild($t.CreateTextNode($env:PB_BODY)) > $null; [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe').Show([Windows.UI.Notifications.ToastNotification]::new($t))";
+      p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', ps], { env, windowsHide: true, stdio: 'ignore' });
+    } else if (process.platform === 'darwin') p = spawn('osascript', ['-e', 'display notification (system attribute "PB_BODY") with title (system attribute "PB_TITLE")'], { env, stdio: 'ignore' });
+    else p = spawn('notify-send', ['-a', 'Print Bench', title, body], { env, stdio: 'ignore' });
+    p.on('error', () => this.say(`${title}: ${body}`));
   }
 
   async run() {

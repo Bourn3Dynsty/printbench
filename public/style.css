@@ -394,6 +394,8 @@ button.folder { display: flex; align-items: center; gap: 14px; padding: 10px 14p
 .drop { border: 1.5px dashed color-mix(in oklab, var(--dim), transparent 45%); border-radius: 8px; padding: 20px; text-align: center; margin-bottom: 14px; }
 body.dragging .drop { border-color: var(--accent); background: var(--soft); }
 .panel.loaded { margin-bottom: 14px; }
+.panel.follow { margin-bottom: 14px; } .panel.follow summary { cursor: pointer; display: flex; gap: 8px; align-items: center; } .panel.follow > details > * + * { margin-top: 10px; }
+.swaps { display: grid; gap: 6px; } .swaps li { gap: 10px; padding: 6px 0; border-top: 1px solid var(--line); }
 .panel.loaded ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 10px 32px; }
 .colors { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 6px; max-height: 210px; overflow-y: auto; padding: 3px; align-content: start; }
 button.color { display: flex; align-items: center; gap: 8px; white-space: normal; text-align: left; line-height: 1.2; font-size: 13.5px; padding: 5px 8px; font-weight: 400; }
@@ -900,6 +902,63 @@ td.pick, th.pick { width: 1%; }
 .compare thead img { display: block; width: 72px; height: 54px; object-fit: cover; border-radius: 6px; margin-bottom: 4px; }
 .compare tr.differs td, .compare tr.differs th { background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .compare tr.differs th[scope=row] { color: var(--ink, inherit); font-weight: 600; }
+table.facts { display: table; } /* .facts alone is a grid of figures elsewhere */
 table.facts th[scope=row] { text-align: left; color: var(--dim); font-weight: 500; white-space: nowrap; width: 1%; padding-right: 18px; }
 table.keys td:first-child { white-space: nowrap; width: 1%; padding-right: 18px; }
 table.facts td { white-space: normal; overflow-wrap: anywhere; }
+/* Picking the slot for each filament of a file: color tiles, not a list of words */
+fieldset.pickfil { border: 1px solid var(--line); border-radius: var(--r-s, 10px); padding: 10px 12px 12px; margin: 0; min-width: 0; }
+fieldset.pickfil legend { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 6px; font-size: 14px; }
+.pickfil .picked { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
+.swatch { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 8px; font: 700 12px/1 inherit; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .18); flex: none; }
+.swatch.small { width: 22px; height: 22px; border-radius: 6px; font-size: 10px; }
+.swatch.unknown { background: repeating-linear-gradient(45deg, var(--sunk) 0 5px, var(--panel) 5px 10px); color: var(--dim); }
+.slotchips { display: grid; grid-template-columns: repeat(auto-fill, minmax(82px, 1fr)); gap: 8px; }
+.slotchip { position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 3px; padding: 6px; border: 1.5px solid var(--line); border-radius: 10px; cursor: pointer; background: var(--panel); text-align: center; min-width: 0; }
+.slotchip > input { position: absolute; opacity: 0; pointer-events: none; }
+.slotchip > .swatch { width: 100%; height: 46px; font-size: 15px; }
+.slotchip .what { font-size: 12px; line-height: 1.25; }
+.slotchip .small { font-size: 11px; line-height: 1.2; }
+.slotchip .good { color: var(--good); font-weight: 600; } .slotchip .off, .pickfil .off { color: var(--warn); font-weight: 600; }
+.slotchip:hover { border-color: var(--mark); }
+.slotchip:has(input:checked) { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); background: color-mix(in srgb, var(--accent) 6%, var(--panel)); }
+.slotchip:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.slotchip.other:not(:has(input:checked)), .slotchip.none:not(:has(input:checked)) { opacity: .5; }
+/* Two panels one after the other are spaced like the rest (Spoolman above "Loaded but not tracked") */
+main > .panel + .panel { margin-top: 14px; }
+/* On a phone, the tab bar at the bottom: solid enough that what scrolls under it doesn't show through the tab names */
+@media (max-width: 700px) { aside { background: color-mix(in srgb, var(--panel) 96%, transparent); backdrop-filter: blur(14px) saturate(1.4); -webkit-backdrop-filter: blur(14px) saturate(1.4); } }
+/* A whole tool changer or AMS (4 slots) on one row, even on a phone */
+@media (max-width: 480px) { .slotchips { grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px; } .slotchip { padding: 5px 4px; } .slotchip > .swatch { height: 40px; } .slotchip .what { font-size: 11.5px; } }
+/* On a phone the tabs are narrow: no side padding, so "Cameras" and "Filament" fit their own tab */
+@media (max-width: 700px) { nav button, nav .more { padding: 0 2px; } nav button .name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
+pre.code { margin: 0; padding: 10px 12px; background: var(--sunk); border: 1px solid var(--line); border-radius: 8px; font-size: 12px; overflow-x: auto; white-space: pre; user-select: all; }
+
+/* The plate editor: the plate fills the screen, the part's settings sit beside it (below it on a phone). */
+dialog.plateed { width: min(1500px, calc(100vw - 16px)); height: calc(100dvh - 16px); max-height: none; padding: 0; display: none; overflow: hidden; }
+dialog.plateed[open] { display: flex; flex-direction: column; }
+dialog.plateed > header { padding: 10px 12px 0 16px; gap: 8px; }
+dialog.plateed > .tools { padding: 8px 12px; gap: 8px; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
+dialog.plateed > .tools select { width: auto; max-width: 220px; }
+dialog.plateed .work { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 300px; }
+dialog.plateed .view { position: relative; min-height: 0; background: var(--bg); }
+dialog.plateed canvas.stage { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+dialog.plateed canvas.stage:active { cursor: grabbing; }
+dialog.plateed canvas.stage.picking { cursor: crosshair; }
+dialog.plateed .hint { position: absolute; left: 10px; bottom: 8px; margin: 0; color: var(--dim); pointer-events: none; text-shadow: 0 0 4px var(--panel); }
+dialog.plateed .side { padding: 14px; border-left: 1px solid var(--line); overflow-y: auto; gap: 10px; }
+dialog.plateed .side h3 { margin: 0; }
+dialog.plateed .side .row.wrap { flex-wrap: wrap; gap: 6px; }
+dialog.plateed .side .row.wrap button { flex: 1; min-width: 56px; }
+dialog.plateed ul.parts { list-style: none; margin: 6px 0 0; padding: 8px 0 0; border-top: 1px solid var(--line); display: grid; gap: 2px; }
+dialog.plateed ul.parts button.line { width: 100%; text-align: left; min-height: 34px; }
+dialog.plateed ul.parts button.on { background: var(--soft); font-weight: 600; }
+dialog.plateed > footer { padding: 10px 12px 12px 16px; gap: 12px; border-top: 1px solid var(--line); }
+dialog.plateed > footer p { margin: 0; }
+dialog.plateed .warn-text { color: var(--warn); }
+@media (max-width: 760px) {
+  dialog.plateed { width: 100vw; height: 100dvh; border-radius: 0; border: 0; }
+  dialog.plateed .work { grid-template-columns: 1fr; grid-template-rows: minmax(260px, 1fr) auto; }
+  dialog.plateed .side { border-left: 0; border-top: 1px solid var(--line); max-height: 38dvh; }
+  dialog.plateed .hint { display: none; }
+}

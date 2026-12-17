@@ -1680,3 +1680,145 @@ test('the same file added twice is pointed out, and Settings says what Print Ben
   assert.ok(s.counts.printers >= 2 && s.disk.database > 0 && s.memory > 0);
   assert.equal(JSON.stringify(s).includes(dir), false, 'no folders in it');
 });
+
+test('AI assistants: a key for them reads over MCP, and only a control key may pause or queue', async () => {
+  const read = m.addKey({ name: 'Claude', kind: 'assistant' }), boss = m.addKey({ name: 'Claude at home', kind: 'assistant-control' });
+  const rpc = async (key, body) => { const r = await fetch(base + '/mcp', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', ...(key && { Authorization: `Bearer ${key}` }) }, body: JSON.stringify(body) }); return { status: r.status, body: r.status === 202 ? null : await r.json() }; };
+  assert.equal((await rpc(null, { jsonrpc: '2.0', id: 1, method: 'initialize' })).status, 401);
+  assert.equal((await rpc(m.addKey({ name: 'Dash', kind: 'read' }), { jsonrpc: '2.0', id: 1, method: 'ping' })).status, 401, 'a dashboard key is not for this');
+  const init = (await rpc(read, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } } })).body;
+  assert.equal(init.result.protocolVersion, '2025-06-18'); assert.equal(init.result.serverInfo.name, 'print-bench');
+  assert.equal((await rpc(read, { jsonrpc: '2.0', method: 'notifications/initialized' })).status, 202);
+  const names = k => rpc(k, { jsonrpc: '2.0', id: 2, method: 'tools/list' }).then(r => r.body.result.tools.map(t => t.name));
+  assert.ok(!(await names(read)).includes('pause_print')); assert.ok((await names(boss)).includes('stop_print'));
+  const call = (k, name, args = {}) => rpc(k, { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name, arguments: args } }).then(r => r.body.result);
+  const list = await call(read, 'list_printers');
+  assert.equal(list.structuredContent.printers.length, m.snapshot().printers.length);
+  const x1name = list.structuredContent.printers.find(p => p.id === X1).name;
+  assert.equal((await call(read, 'get_printer', { printer: x1name.toLowerCase() })).structuredContent.id, X1, 'found by name');
+  assert.match((await call(read, 'get_printer', { printer: 'nope' })).content[0].text, /No printer is called/);
+  const refused = await call(read, 'pause_print', { printer: X1 });
+  assert.equal(refused.isError, true); assert.match(refused.content[0].text, /only read/);
+  assert.match((await call(boss, 'stop_print', { printer: X1, confirm: false })).content[0].text, /Ask the person first/);
+  const g = path.join(dir, 'for-ai.gcode'); makeGcode(g);
+  const f = (await upload(g, 'for-ai.gcode')).body, before = m.snapshot().waiting.length;
+  const q = await call(boss, 'queue_file', { file_id: f.id });
+  assert.equal(q.structuredContent.queued, true); assert.equal(m.snapshot().waiting.length, before + 1);
+  for (const w of m.snapshot().waiting.slice(before)) m.db.run('DELETE FROM waiting WHERE id = ?', w.id);
+  m.changed(); assert.equal((await api('DELETE', `/api/files/${f.id}`)).status, 200);
+  assert.ok(m.logList().some(l => /Queued/.test(l.what) && /AI assistant/.test(l.who)));
+  assert.equal((await rpc(read, { jsonrpc: '2.0', id: 9, method: 'nope' })).body.error.code, -32601);
+});
+
+test('failure detection: Obico looks at camera pictures, several bad looks alert once, and the picture link works once', async () => {
+  assert.throws(() => m.setDetect({ on: true, url: '', sees: '' }), /both addresses/);
+  const asked = [], fetched = [];
+  let bad = 0.9;
+  m.detectGet = async u => {
+    if (u.endsWith('/hc/')) return new Response('ok');
+    const img = new URL(u).searchParams.get('img'); asked.push(img);
+    const pic = await fetch(img.replace('http://bench.local:8484', base)); fetched.push(pic.status);
+    assert.equal((await fetch(img.replace('http://bench.local:8484', base))).status, 404, 'only once');
+    return Response.json({ detections: bad ? [['failure', bad, [1, 2, 3, 4]]] : [] });
+  };
+  assert.deepEqual(await m.testDetect({ url: 'http://obico.local:3333' }), { ok: true });
+  m.setDetect({ on: true, url: 'http://obico.local:3333/', sees: 'http://bench.local:8484', level: 'medium', pause: false, printers: [X1] });
+  const d = m.drivers.get(X1), was = d.status.state, frame = d.nextFrame;
+  d.status.state = 'printing'; d.nextFrame = async () => ({ buf: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) });
+  const before = alerts.length, look = async () => { const w = m.detState?.get(X1); if (w) w.next = 0; await m.detectTick(); await until(() => !m.detState.get(X1).busy, 'look done'); };
+  try {
+    for (let i = 0; i < 4; i++) await look();
+    assert.equal(fetched[0], 200); assert.match(asked[0], /^http:\/\/bench\.local:8484\/detect\/[\w-]+\.jpg$/);
+    assert.equal(alerts.filter(a => /may be failing/.test(JSON.stringify(a))).length - alerts.slice(0, before).filter(a => /may be failing/.test(JSON.stringify(a))).length, 1, 'one alert, not one per look');
+    assert.equal(m.snapshot().printers.find(p => p.id === X1).watch.flagged, true);
+    bad = 0; for (let i = 0; i < 4; i++) await look();
+    assert.equal(m.snapshot().printers.find(p => p.id === X1).watch.flagged, false, 'cleared once it looks fine');
+  } finally { d.status.state = was; d.nextFrame = frame; m.setDetect({ on: false }); delete m.detectGet; }
+});
+
+test('your desktop: alerts show there, and it keeps the newest daily copy of the data', async () => {
+  const { Desktop } = await import('../desktop/desktop.js');
+  const key = m.addKey({ name: 'Slicing PC', kind: 'desktop' }), home = fs.mkdtempSync(path.join(dir, 'desk-')), shown = [];
+  const d = new Desktop({ home: path.join(home, 'h'), folder: path.join(home, 'Print Bench'), downloadsDir: null, launcher: { list: async () => [] }, slicer: { models: async () => [] }, say() {}, waitMs: 200, app: path.join(home, 'none') });
+  Object.assign(d.config, { url: base, key }); d.notifier = (t, b) => shown.push([t, b]);
+  const ends = d.run();
+  try {
+    await until(() => m.desktopView().some(v => v.name === 'Slicing PC' && v.online && v.alerts && v.backups), 'the desktop with alerts and backups on');
+    m.emit('alert', 'done', 'X1 Carbon finished', 'Benchy, 42 min'); m.emit('alert', 'progress', 'Half way', '50%');
+    await until(() => shown.length, 'the alert on the desktop');
+    assert.deepEqual(shown, [['X1 Carbon finished', 'Benchy, 42 min']], 'only alerts worth a notification');
+    await d.keepBackup(0);
+    const kept = fs.readdirSync(path.join(home, 'Print Bench', 'Backups'));
+    assert.equal(kept.length, 1); assert.match(kept[0], /^printbench-\d{4}-\d\d-\d\d\.db$/);
+    assert.equal(fs.statSync(path.join(home, 'Print Bench', 'Backups', kept[0])).size, fs.statSync(path.join(m.dir, 'backups', kept[0])).size);
+    d.nextBackup = 0; await d.keepBackup(1); assert.equal(fs.readdirSync(path.join(home, 'Print Bench', 'Backups')).length, 1, 'not fetched twice');
+    const id = m.keyList().find(k => k.name === 'Slicing PC').id;
+    assert.equal((await api('POST', `/api/desktops/${id}`, { do: 'alerts', on: false })).status, 200);
+    await until(() => m.desktopView().find(v => v.id === id).alerts === false, 'alerts off');
+    m.emit('alert', 'problem', 'H2C failed', 'Spaghetti'); await new Promise(r => setTimeout(r, 300)); assert.equal(shown.length, 1);
+  } finally { d.close(); await ends; m.removeKey(m.keyList().find(k => k.name === 'Slicing PC').id); }
+});
+
+test('each printer learns how long prints really take, against the slicer', async () => {
+  const g = path.join(dir, 'pace.gcode'); makeGcode(g);
+  const f = (await upload(g, 'pace.gcode')).body.id, est = m.file(f).meta.plates[0].seconds, now = Date.now();
+  assert.equal(m.paceOf(U1), null);
+  const ids = [1.1, 1.2, 1.3, 2.9].map((k, i) => Number(m.db.run(`INSERT INTO jobs (printer_id, file_id, name, status, created, started, ended, progress) VALUES (?, ?, 'pace', 'done', ?, ?, ?, 100)`, U1, f, now, now - 9e6 - i, now - 9e6 - i + est * 1000 * k).lastInsertRowid));
+  m.changed();
+  assert.deepEqual(m.snapshot().printers.find(p => p.id === U1).pace, { pace: 1.3, prints: 4 });
+  for (const id of ids) m.db.run('DELETE FROM jobs WHERE id = ?', id);
+  assert.equal((await api('DELETE', `/api/files/${f}`)).status, 200);
+});
+
+test('the plate editor gets a model\'s parts, and a laid-out plate goes to the slicer as laid out', async () => {
+  const f = path.join(dir, 'Tower.stl'); fs.writeFileSync(f, 'solid t\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 10 0 0\nvertex 0 10 0\nendloop\nendfacet\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 0 10 0\nvertex 0 0 30\nendloop\nendfacet\nendsolid t\n');
+  const id = (await upload(f, 'Tower.stl')).body.id;
+  const r = await fetch(`${base}/api/shapes/${id}/parts`, { headers: { 'Accept-Encoding': 'identity' } }), buf = Buffer.from(await r.arrayBuffer()), n = buf.readUInt32LE(0);
+  assert.equal(r.status, 200);
+  assert.deepEqual(JSON.parse(buf.subarray(4, 4 + n)).parts.map(p => [p.name, p.verts, p.tris]), [['Tower', 4, 2]]);
+  assert.equal(new Float32Array(buf.buffer.slice(buf.byteOffset + 4 + n, buf.byteOffset + 4 + n + 48))[11], 30);
+  const was = m.slicer, place = m.placeFor, { UserError } = await import('../lib/errors.js'); let got = null;
+  m.slicer = { slice: async (file, name, want) => { got = want; throw new UserError('stand-in'); } }; m.placeFor = () => ({ here: true, name: 'this PC' });
+  try {
+    const layout = [{ part: 0, m: [1, 0, 0, 0, 1, 0, 0, 0, 1, 40, 40, 0] }, { part: 0, m: [0, 1, 0, -1, 0, 0, 0, 0, 1, 120, 40, 0] }];
+    const s = await api('POST', `/api/shapes/${id}/slice`, { printerId: U1, nozzle: '0.4', quality: 'q', support: 'none', infill: 15, copies: 1, scale: 100, walls: 2, brim: 'auto', bed: 'Textured PEI Plate', filaments: [{ name: 'PLA' }], layout });
+    assert.equal(s.status, 200);
+    await until(() => got, 'the slicer to be asked');
+    assert.deepEqual(got.layout, layout);
+    assert.equal((await api('POST', `/api/shapes/${id}/slice`, { printerId: U1, nozzle: '0.4', quality: 'q', support: 'none', infill: 15, copies: 1, scale: 100, walls: 2, brim: 'auto', bed: 'Textured PEI Plate', filaments: [{ name: 'PLA' }], layout: [{ part: 0, m: [1] }] })).status, 400);
+  } finally { m.slicer = was; m.placeFor = place; }
+  assert.equal((await api('DELETE', `/api/shapes/${id}`)).status, 200);
+});
+
+test('start next prints: each free printer gets its next print, only once its bed is ticked', async () => {
+  const before = m.db.get('SELECT COUNT(*) AS n FROM jobs').n;
+  await api('POST', '/api/jobs', { fileId: x1File, plate: 1, copies: 1 });
+  const w = m.snapshot().waiting.at(-1);
+  const plan = (await api('GET', '/api/queue/next')).body.printers, x = plan.find(p => p.id === X1), u = plan.find(p => p.id === U1);
+  if (x.why) assert.fail(`X1 left out: ${x.why}`);
+  assert.equal(x.waiting, w.id); assert.ok(Object.keys(x.mapping).length >= 1);
+  assert.ok(u.why, 'a U1 gets no Bambu file');
+  for (const printers of [undefined, []]) assert.equal((await api('POST', '/api/queue/start', { printers })).status, 400);
+  const asked = [], real = m.startJob; m.startJob = (id, c) => { asked.push([m.job(id).printer_id, c]); return Promise.resolve(); };
+  let r; try { r = (await api('POST', '/api/queue/start', { printers: [X1, U1] })).body; } finally { m.startJob = real; }
+  assert.equal(r.started.length, 1); assert.match(r.started[0], /^X1C: /); assert.equal(r.failed[0].name, 'U1');
+  assert.deepEqual(asked, [[X1, { mapping: x.mapping, confirm: ['bed'] }]]);
+  assert.ok(!m.snapshot().waiting.some(v => v.id === w.id), 'it left the shared queue');
+  m.db.run('DELETE FROM jobs WHERE id > (SELECT MAX(id) FROM jobs) - ?', m.db.get('SELECT COUNT(*) AS n FROM jobs').n - before);
+});
+
+test('staggered starts: a print waits until the printer before it has had time to heat', async () => {
+  assert.equal((await api('POST', '/api/stagger', { minutes: 0 })).status, 400);
+  assert.equal((await api('POST', '/api/stagger', { on: true, minutes: 1 })).status, 200);
+  assert.deepEqual(m.snapshot().stagger, { on: true, minutes: 1 });
+  const id = Number(m.db.run(`INSERT INTO jobs (printer_id, name, status, created) VALUES (?, 'wait', 'sending', ?)`, X1, Date.now()).lastInsertRowid);
+  try {
+    m.lastStart = Date.now() - 59700;
+    const t = Date.now(), going = m.waitTurn(id);
+    await new Promise(r => setTimeout(r, 50));
+    assert.match(m.job(id).note, /^Waits 1 min/);
+    await going;
+    assert.ok(Date.now() - t >= 200); assert.equal(m.job(id).note, '');
+    const t2 = Date.now(); m.lastStart = 0; await m.waitTurn(id); assert.ok(Date.now() - t2 < 100, 'nothing started lately: no wait');
+  } finally { m.db.run('DELETE FROM jobs WHERE id = ?', id); await api('POST', '/api/stagger', { on: false }); m.lastStart = 0; }
+});

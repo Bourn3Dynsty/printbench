@@ -20,7 +20,7 @@ async function load() {
 const reload = () => { state.key = ''; load(); };
 
 function badges(o, t) {
-  return [o.off > 0 && h('span', { class: 'pill good' }, `${o.off}% off`), o.lowest && h('span', { class: 'pill good' }, 'Lowest in 90 days'), o.drop > 0 && h('span', { class: 'pill good' }, `${paid(o.drop, o.currency)} less than before`),
+  return [o.ratings > 0 && h('span', { class: 'pill', title: `${o.rating} out of 5 stars from ${o.ratings.toLocaleString()} ratings on Amazon` }, `★ ${o.rating.toFixed(1)} (${o.ratings >= 1000 ? `${(o.ratings / 1000).toFixed(1)}k` : o.ratings})`), o.off > 0 && h('span', { class: 'pill good' }, `${o.off}% off`), o.lowest && h('span', { class: 'pill good' }, 'Lowest in 90 days'), o.drop > 0 && h('span', { class: 'pill good' }, `${paid(o.drop, o.currency)} less than before`),
     t?.under && h('span', { class: 'pill good' }, `Under your ${paid(t.most, o.currency)}/kg`), o.origin === 'ai' && h('span', { class: 'pill', title: 'Claude read this price on Amazon. Check it there before you buy.' }, `AI, ${ago(o.seen)}`), !o.available && h('span', { class: 'pill warn' }, 'Sold out')].filter(Boolean);
 }
 const want = o => act(async () => { await api('POST', '/api/goods/want', { shop: o.shop, sku: o.sku, count: 1 }); toast(`${o.name}${o.color ? ` ${plain(o.color)}` : ''} is on the shopping list.`); });
@@ -82,8 +82,9 @@ function aiDialog() {
   const ai = state.data?.ai || app.data.ai;
   open('AI for prices and prints', [h('p', { class: 'dim small' }, 'Claude (Anthropic) searches Amazon for the filaments under Deals and reads their prices, and looks at failed prints to say what to change. Your key stays on this server and is never shown again. Anthropic bills your account for each look; this page shows roughly what each one cost.'),
     field('Anthropic API key', h('input', { name: 'key', type: 'password', autocomplete: 'off', spellcheck: 'false', maxlength: '300', placeholder: ai.own ? 'Saved. Type a new one to replace it.' : 'sk-ant-…' }), 'Make one at platform.claude.com under API keys.'),
+    field('Brands to look for first', h('input', { name: 'brands', maxlength: '400', value: (ai.brands || []).join(', '), placeholder: 'Bambu Lab, Polymaker, MarsWork' }), 'Separated by commas. Others are found too. Only listings with 4.3 stars or more from at least 100 ratings are asked for, and anything under 4 stars is never kept.'),
     h('label', { class: 'check' }, h('input', { name: 'daily', type: 'checkbox', checked: ai.daily || !ai.own }), h('span', null, 'Look on Amazon every morning, before the daily price summary')),
     h('label', { class: 'check' }, h('input', { name: 'tips', type: 'checkbox', checked: ai.tips }), h('span', null, 'After a failed print, ask the AI why and send its advice as an alert (about 2 to 8 cents each, at most 10 a day)'))],
-  'Save', async d => { if (d.get('key')) await api('POST', '/api/ai/key', { key: d.get('key') }); await api('POST', '/api/ai/daily', { on: d.get('daily') === 'on' }); await api('POST', '/api/ai/tips', { on: d.get('tips') === 'on' }); toast('Saved.'); },
+  'Save', async d => { if (d.get('key')) await api('POST', '/api/ai/key', { key: d.get('key') }); await api('POST', '/api/ai/brands', { brands: d.get('brands') }); await api('POST', '/api/ai/daily', { on: d.get('daily') === 'on' }); await api('POST', '/api/ai/tips', { on: d.get('tips') === 'on' }); toast('Saved.'); },
   ai.own && h('button', { type: 'button', class: 'danger', onclick: act(async () => { await api('POST', '/api/ai/key', { key: '' }); dialog.close(); toast('The key is removed.'); }) }, 'Remove the key'));
 }

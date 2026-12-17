@@ -77,7 +77,10 @@ test('deals across shops, what filament cost, and Amazon prices from the AI', as
   answers.push(
     { stop_reason: 'pause_turn', content: [{ type: 'server_tool_use', id: 's1', name: 'web_search', input: { query: 'x' } }], usage: { input_tokens: 10000, output_tokens: 500, server_tool_use: { web_search_requests: 2 } }, container: { id: 'c1' } },
     { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 't1', name: 'report_offers', input: { offers: [
-      { target: 1, title: 'Polymaker Matte PLA Charcoal Black', brand: 'Polymaker', color: 'Charcoal Black', link: 'https://www.amazon.com/Polymaker-Matte/dp/B0POLY0001/ref=x', price: 15.49, grams: 1000, in_stock: true },
+      { target: 1, title: 'Polymaker Matte PLA Charcoal Black', brand: 'Polymaker', color: 'Charcoal Black', link: 'https://www.amazon.com/Polymaker-Matte/dp/B0POLY0001/ref=x', price: 15.49, grams: 1000, in_stock: true, rating: 4.6, ratings: 3120 },
+      { target: 1, title: 'Cheap and badly rated', brand: 'NoName', color: 'Charcoal Black', link: 'https://www.amazon.com/dp/B0POLY0005', price: 9, grams: 1000, in_stock: true, rating: 3.4, ratings: 900 },
+      { target: 1, title: 'Too new to know', brand: 'NoName', color: 'Charcoal Black', link: 'https://www.amazon.com/dp/B0POLY0006', price: 9, grams: 1000, in_stock: true, rating: 5, ratings: 3 },
+      { target: 1, title: 'Rating not seen', brand: 'NoName', color: 'Charcoal Black', link: 'https://www.amazon.com/dp/B0POLY0007', price: 9, grams: 1000, in_stock: true, rating: 0, ratings: 0 },
       { target: 1, title: 'Fake', brand: 'x', color: 'Charcoal Black', link: 'https://evil.example/dp/B0POLY0002', price: 1, grams: 1000, in_stock: true },
       { target: 1, title: 'No price', brand: 'x', color: 'Charcoal Black', link: 'https://www.amazon.com/dp/B0POLY0003', price: 0, grams: 1000, in_stock: true },
       { target: 9, title: 'Other', brand: 'x', color: 'Red', link: 'https://www.amazon.com/dp/B0POLY0004', price: 10, grams: 1000, in_stock: true }] } }], usage: { input_tokens: 20000, output_tokens: 1000, server_tool_use: { web_search_requests: 1 } } });
@@ -85,10 +88,23 @@ test('deals across shops, what filament cost, and Amazon prices from the AI', as
   assert.equal(seen.options.apiKey, key); assert.equal(seen.requests.length, 2);
   const [first, second] = seen.requests;
   assert.equal(first.model, 'claude-opus-5-5'); assert.deepEqual(first.tools[0].allowed_domains, ['amazon.com']); assert.equal(first.tools[2].strict, true); assert.equal(first.fallbacks, 'default');
-  assert.match(first.messages[0].content, /PLA Matte Charcoal Black/); assert.equal(second.container, 'c1'); assert.equal(second.messages[1].role, 'assistant', 'a paused turn is sent back as it was');
+  assert.match(first.messages[0].content, /PLA Matte Charcoal Black/); assert.match(first.messages[0].content, /Bambu Lab, Polymaker, MarsWork/); assert.match(first.messages[0].content, /4\.3 stars or more from at least 100 ratings/);
+  assert.equal(m.db.get("SELECT COUNT(*) n FROM goods WHERE shop = 'amazon' AND sku IN ('B0POLY0005', 'B0POLY0006', 'B0POLY0007')").n, 0, 'badly rated, barely rated and unrated listings are not kept');
+  assert.deepEqual(Object.values(m.db.get("SELECT rating, ratings FROM goods WHERE sku = 'B0POLY0001'")), [4.6, 3120]); assert.equal(second.container, 'c1'); assert.equal(second.messages[1].role, 'assistant', 'a paused turn is sent back as it was');
   const v = m.scout.view(); assert.deepEqual([v.found, v.note, v.last], [1, '', 0.18]);
   d = (await call('/api/deals')).body; h = d.targets[0];
-  assert.deepEqual([h.best.store, h.best.price, h.best.origin], ['Amazon', 15.49, 'ai']);
+  assert.deepEqual([h.best.store, h.best.price, h.best.origin, h.best.rating], ['Amazon', 15.49, 'ai', 4.6]);
+  // Your own brand list, kept on the server; MarsWork is in it by default.
+  assert.deepEqual(m.scout.view().brands, ['Bambu Lab', 'Polymaker', 'MarsWork']);
+  assert.equal((await call('/api/ai/brands', { brands: 'MarsWork, Elegoo, marswork' })).status, 200);
+  assert.deepEqual(m.scout.view().brands, ['MarsWork', 'Elegoo']);
+  assert.equal((await call('/api/ai/brands', { brands: Array(13).fill(0).map((_, i) => `B${i}`).join(',') })).status, 400);
+  m.scout.setBrands('Bambu Lab, Polymaker, MarsWork');
+  // A listing you saved yourself that Amazon rates badly is no deal.
+  m.catalog.keepAmazon({ link: 'https://www.amazon.com/dp/B0POLY0008', name: 'MarsWork PLA Matte Charcoal Black', brand: 'MarsWork', color: 'Charcoal Black', material: 'PLA Matte', size: 1000, price: 5, rating: 3.2, ratings: 400 });
+  assert.equal((await call('/api/deals')).body.targets[0].offers.some(o => o.sku === 'B0POLY0008'), false);
+  assert.equal((await call('/api/goods?q=marswork&shop=amazon')).body.total, 1, 'the brand is searchable');
+  m.catalog.dropAmazon('B0POLY0008');
   assert.equal(alerts.filter(a => /a kilogram/.test(a[1])).length, 2, 'cheaper again, so told again');
   assert.equal((await call('/api/ai/look', {})).status, 429, 'just looked');
   // Amazon prices can be followed now that they change.

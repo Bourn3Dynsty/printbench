@@ -3,7 +3,7 @@ import { h, api, open, ask, field, select } from './ui.js';
 import { matchSlot, materialIn, byColor } from './match.js';
 import { spoolArt } from './art.js';
 
-const POPULAR = ['Bambu Lab', 'Polymaker', 'Snapmaker', 'eSun', 'Sunlu', 'Overture', 'Prusament', 'ELEGOO', 'Creality', 'ANYCUBIC', 'Hatchbox', 'Inland', 'JAYO'];
+const POPULAR = ['Bambu Lab', 'Polymaker', 'MarsWork', 'Snapmaker', 'eSun', 'Sunlu', 'Overture', 'Prusament', 'ELEGOO', 'Creality', 'ANYCUBIC', 'Hatchbox', 'Inland', 'JAYO'];
 let loading;
 /** Fetched the first time it is needed, then kept. */
 export const loadCatalog = () => loading ??= fetch('/filaments.json').then(r => { if (!r.ok) throw new Error(); return r.json(); }).catch(() => { loading = null; return null; });

@@ -89,6 +89,8 @@ On your desktop, open the server's page, then **Settings**, **Your desktop**, **
 While it runs:
 
 - **Open in slicer** on the server's page opens the model in the Bambu Studio, OrcaSlicer, Snapmaker Orca, PrusaSlicer or Cura on your desktop.
+- **Alerts on your PC:** a Windows notification (or macOS, or Linux with notify-send) when a print finishes or fails, a print looks like it failed, or a request or maintenance needs you. Turn it off under **Settings**, **Your desktop**, **Show alerts on this PC**.
+- **A copy of the data on your PC:** every few hours it fetches the server's newest daily backup into the `Backups` folder inside its folder (the last 14 are kept), so a dead server disk doesn't take your printers, history and spools with it. It holds your printers' access codes, so keep that folder private. To use one: stop Print Bench on the server, copy the file over `printbench.db` in its data (with Docker: `docker compose cp printbench-2026-12-16.db print-bench:/data/printbench.db`), and start it again.
 - Anything you save or export into the **Print Bench** folder in your user folder is sent to the server. This is the easy way for **Bambu Studio**: use its export of the sliced plate file and save it there. A file that was sent moves to `Sent` inside that folder.
 - With **Add my downloads by itself** on, models you download from MakerWorld, Printables and other sites appear under **Files**.
 
@@ -118,6 +120,17 @@ The slicing is done by Bambu Studio for the Bambu printers and Snapmaker Orca fo
 STL, OBJ and 3MF models work. A 3MF keeps its parts and painted colors, and you pick a spool for each color. Its own print settings are replaced, and scripts or G-code in it are left out. STEP files, your own slicer profiles and anything that needs a closer look still go through the slicer on your PC.
 
 Slicing was tried with both real slicers for all four printers, with single models and with real multi-color 3MF files. **No print made this way has been printed yet.** Look at the layers and stay for the first one.
+
+### Arrange the plate yourself
+
+Under **Files**, **Models**, press **Arrange** on an STL, OBJ or 3MF model. It opens the build plate of one of your printers in 3D, at the size that printer's slicer settings give.
+
+- **Move** a part by dragging it. Drag the plate to look around. With a mouse, right-drag to pan and scroll to zoom. On a phone or tablet, pinch to zoom. **Top** and **3D** switch the view.
+- **Tap a part** to choose it. Then you can type where it goes, turn it (by any angle, or ±15° and ±90°), **Put a face down** (then tap the face that should lie on the plate), size it, and add or remove copies of it. **Arrange** lays every part out in rows in the middle of the plate. With a keyboard, the arrow keys move the chosen part (Shift for 10 mm), R turns it and Delete removes it.
+- A part that sticks out over the edge or is too tall turns red, and so do parts that may touch. The bar at the bottom says which. You can't slice until every part is on the plate.
+- **Slice** slices exactly that layout: the slicer neither moves nor turns anything. A 3MF keeps its painted colors and the filament each part was given, copies included. Only the plate you are looking at is sliced. Your layout is remembered for each model, on that device.
+
+Slicing a layout on your desktop needs the newest Print Bench Desktop there (**Settings**, **Your desktop** says when there is one). An older one slices but lays the parts out itself. This was tried with the real Bambu Studio and Snapmaker Orca on a Windows PC: every part ended up exactly where it was put, including copies and turned parts.
 
 ## Your phone
 
@@ -304,6 +317,16 @@ Prints can have a deadline, and **Sort by deadline** puts the most urgent first.
 
 If your printers have tags, a print can be kept for the printers with one of them.
 
+### Start next prints
+
+**Queue**, **Start next prints** gives every free printer the next print that suits it: its own queue first, then the first print in the shared queue that fits it (the right printer and nozzle, its tag, and filament of the right material loaded, picked by nearest color). It shows each printer's camera with what it would print and which filament it would use. Tick the printers whose bed you can see is empty, and they start. A printer that is busy, offline, reserved or has nothing that suits it is listed with the reason.
+
+On a printer's card, after a print, **Bed is clear, start next** does the same for that one printer. Nothing starts without someone ticking that its bed is empty.
+
+### Staggered starts
+
+Heating a bed takes the most power, and four printers heating at once can trip a breaker. Under **Settings**, **Staggered starts**, turn on **Start printers one after another** and choose the time between starts (3 minutes suits most). Every start then waits until the printer started before it has had that long to heat: **Start next prints**, planned starts, and prints you start by hand one after another. The print shows how long it still waits.
+
 ### One file on several printers
 
 With two or more printers of the same model, open the **...** menu on a file and choose **Print on several printers**. It shows each camera and the filament it would use. Tick the printers whose bed is empty, and each prints one copy. A printer that isn't ready or doesn't have the right material is left out, and the page says why.
@@ -350,11 +373,25 @@ Print Bench takes a picture from the camera every 30 seconds or more while print
 - **Amazon** doesn't let other programs read its products. Search there with the button, copy the product's link and choose **Save a product from Amazon**. You type the price. After that it is in your list like the others, ready to buy again.
 - **Deals on what you want** compares the same filament at Bambu Lab, Polymaker and Amazon by what a kilogram costs. It lists what you **look out for** (type something like *PLA Matte Charcoal Black*, with the most you'd pay per kilogram if you like), what is on your shopping list, prices you follow and spools running low. Each one shows its cheapest offer with labels such as *20% off*, *Lowest in 90 days* and *Under your price*, the other shops below it, and **Add** to put it on the list. Under it, **On sale now** shows the biggest discounts in the materials you print with. You get an alert once when something you look out for reaches your price, and again only if it gets cheaper still.
 - **AI for Amazon prices** (optional). Amazon has no price list Print Bench may read, so with an Anthropic API key Claude can look the prices up for everything under Deals, using web search on Amazon only. Set it up with **Set up AI** on the PC (or put `ANTHROPIC_API_KEY` in the Docker environment). The key stays on the server and is never shown again. Press **Look on Amazon now**, or tick **Look on Amazon every morning** (on by default once you give a key). One look costs roughly 10 to 40 US cents on your Anthropic account, and the page shows what each look cost. Prices found this way are marked *AI* with when they were read, so check them on Amazon before you buy. Amazon prices, typed or found, can now be followed for alerts too. The AI part uses Anthropic's `@anthropic-ai/sdk` package, which `npm install` and the Docker image include.
+- **Brands you follow and well-rated filament only.** Amazon searches from Print Bench open sorted by customer reviews, and the Shop's Amazon section has a link per brand (Bambu Lab, Polymaker and MarsWork to start; MarsWork sells mainly on Amazon, so that is where it is tracked). When the AI looks up prices it looks for those brands first and asks only for listings with 4.3 stars or more from at least 100 ratings. Anything it brings back under 4 stars, or with fewer than 20 ratings, is not kept, and a product you saved that Amazon rates under 4 stars is never shown as a deal. The stars show next to each Amazon price. Change the brands under *AI for prices and prints* on the Deals page.
 - **Shopping list** groups everything by shop. For Polymaker, **Open cart** opens the shop with the right colors and numbers already in the cart. For Bambu Lab and Amazon, each thing has a link to its own page. You check out there. Print Bench never sees your card, address or account.
 - **I ordered this** moves things to **On its way**, where you can keep the tracking link. Press **It's here** when they come: spools join your filament list with their brand, color and price, and parts are added to your spare parts.
 - **Parts** has the common wear parts for each of your Bambu printers, and a search in Snapmaker's shop for the U1.
 
 A due maintenance task has a **Parts** link when there are parts that go with it. Every spool can be bought again from its menu: if the list has that exact brand, line and color, its price and link come along.
+
+**What is loaded.** Print Bench reads every slot of every printer and AMS: material, color, brand, and for Bambu Lab spools with their tag how much is left. Your spool list follows it:
+- A **Bambu Lab spool with its tag** is known by that tag. Move it to another slot or printer and its record goes with it.
+- **Other spools** are matched by material and color. Load one, and a spool from the shelf that fits is put in that slot (the same name first, then one already opened). Take one out, and it goes back on the shelf.
+- Only a change the printer reports moves a spool, so one you put somewhere yourself stays there. A short flicker is not a change: a slot has to read the same for 15 seconds.
+- **Follows what is loaded**, on the Filament page, lists what was moved lately, with **Not right?** to put it somewhere else, and a switch to turn it off.
+- Loaded filament with no spool to match shows under **Loaded but not tracked**.
+
+**Spool weight.** Give each spool its full weight and what is left when you add it, or put it on a scale: with the empty spool's weight, Print Bench works out the rest. Later, **Weigh it** on a spool's menu does the same in one step (the empty spool's weight is kept), even while the spool is printing. Then it keeps count by itself:
+- **Prints started from Print Bench** take the file's weight per color off the spool in each slot.
+- **Prints started elsewhere** (from your slicer, the printer's screen or the phone app) on the U1: the U1 says what the file weighs, and Print Bench watches which head is printing, so each head's spool loses its own share.
+- **Bambu Lab spools with their tag** in an AMS: between prints, when the AMS says less is left than Print Bench thinks, the AMS is believed. That covers prints on the Bambu printers that were started elsewhere, which don't tell their weight. Other spools there are only counted for prints started from Print Bench, so weigh them now and then.
+- While a print runs, spool cards and the printer's filament list show the weight going down.
 
 **Filament costs.** A spool you add from a Bambu Lab or Polymaker name (also with **Track all**) takes the shop's price when you leave the price empty and it is in your currency. Each print then records what its filament cost from the spools it used, or from the price per kilogram in Settings. The Filament page shows what the last 30 days cost and the price per kilogram of each filament.
 
@@ -415,6 +452,8 @@ Give each printer tasks that come due after a number of print hours, days, or wh
 
 Open a print under **History** to correct its result or say why it failed. Statistics adds the reasons up.
 
+**Real print times:** each printer learns, from its last 20 finished prints, how long prints really take there against what the slicer said (heating, leveling, filament changes and its own speed). The queue, its timeline and the start window use that, and **Statistics**, **By printer** shows it as **Real time vs slicer** (for example +12%). It needs 3 finished prints of files in **Files**.
+
 **Compare prints:** under **History**, tick 2 to 5 prints and press **Compare** to see them side by side: result, printer, who started it, how long it took, filament, cost, energy, printer errors, and the slicer settings of each file (layer height, temperatures, plate, walls, infill, speeds, supports and more). Rows that differ are highlighted, and **Only what differs** hides the rest. Useful to see what changed between the print that worked and the one that didn't.
 
 **Filament trends** show, for each material, how much went into prints and whether that is going up or down compared with the time before, how many of those prints finished, how much went into prints that failed or were cancelled, what it cost, and how many days what you have on hand lasts at the pace of the last 30 days.
@@ -455,6 +494,8 @@ The list comes from [SpoolmanDB](https://github.com/Donkie/SpoolmanDB), which vo
 2. Start a short single-color print from your slicer, then try Pause, Resume and Stop in Print Bench.
 3. Export a small sliced file, add it under Files, queue it and start it. Watch the first layer.
 
+**Which slot feeds which filament:** when you start a print, each filament of the file shows its color and name ("PLA 1 Orange, 13 g"), with the printer's slots as color tiles under it: the slot number on its color (A1 for an AMS, 1 to 4 for the U1's heads), the material and color in words, and what is left if the spool is short. Print Bench picks the closest match and marks it **Best match**; tap another tile to change it. Tiles of another material are faded, and if the slot you pick is a different color from the file, it says so.
+
 ## What each printer can do
 
 | | U1 | X1C | H2C | H3C |
@@ -484,6 +525,23 @@ The H2C and H3C need a USB stick in them to be started from here, because that i
 **What Bambu Handy has that this doesn't:** your MakerWorld account (likes, points, collections), and setting up a new printer.
 
 **What SimplyPrint has that this doesn't:** starting one print after another by itself, a 3D view to place and turn models before slicing, your own slicer profiles in the browser, its own AI failure detection (the Bambu printers' own detection can be switched on from here, where the printer reports it), staggered starts, limits per person, access to only some printers, fields you make up yourself, a floor plan, NFC tags, two-step sign-in, email and SMS messages, and support for many more printer brands.
+
+## AI assistants (MCP)
+
+Claude and other AI assistants that speak MCP (the Model Context Protocol) can read and, if you allow it, control Print Bench. Ask "what is printing and when is it done?", "how much black PLA is left?", "why did my last prints fail?" or "pause the X1".
+
+1. **Settings**, **Slicers and other programs**, **Add an AI assistant**. Give it a name, and turn on **May control printers** only if it should pause, resume and stop prints, switch lights and queue files.
+2. Copy the key. The window shows the address (`http://<server>:8484/mcp`) and what to paste:
+   - **Claude Code:** `claude mcp add --transport http print-bench http://<server>:8484/mcp --header "Authorization: Bearer <key>"`
+   - **Claude Desktop** and others: the settings block shown, which uses `mcp-remote` to add the key.
+
+It can list printers (state, progress, time left, temperatures, filament in each slot), one printer in detail with its errors and queue, the queue, history, files and spools. An assistant can never start a print, because someone has to check the bed; stopping needs it to say the person asked. What it does is in the activity log. A key that only reads is refused anything else. Remove the key to cut it off.
+
+## Failure detection
+
+With your own **Obico** server (self-hosted; Print Bench uses its `ml_api` container, usually on port 3333), Print Bench sends each printing printer's camera picture to it every 20 seconds. Obico marks spaghetti and other failures; when several looks in a row are bad, you get an alert (phone, email, Discord and the rest), the printer's card says so, and if you choose, the print is paused.
+
+**Settings**, **Failure detection**, **Set up**: the Obico ML server's address, **Test**, Print Bench's address as Obico reaches it (Obico fetches each picture from there with a link that works once, for one minute), how sensitive, whether to pause, and which printers. Start with alerts only: a false alarm with pausing on stops a good print.
 
 ## Your own menu, photos and the activity log
 

@@ -53,7 +53,7 @@ const PAGES = {
   stats: { label: 'Statistics', key: () => [app.data.history[0]?.ended, app.data.history.length, app.data.history.map(j => j.status + j.reason), app.data.prefs, app.data.printers.map(p => [p.id, p.name])], page: statsPage, after: loadStats },
   care: { label: 'Maintenance', badge: () => app.data.care.filter(c => c.due).length, key: careKey, page: () => (app.data.printers.length ? carePage() : firstPrinter()) },
   wall: { label: 'Wall screen', hidden: true, key: wallKey, page: wallPage },
-  setup: { label: 'Settings', key: () => [app.data.printers.map(p => [p.id, p.name, p.host, p.status.online]), app.data.desktops.map(d => [d.id, d.online])], page: () => h('div', { class: 'setup' }, h('p', { class: 'dim' }, 'Loading…')), after: loadSetup },
+  setup: { label: 'Settings', key: () => [app.data.detect, app.data.stagger, app.data.printers.map(p => [p.id, p.name, p.host, p.status.online, p.watch]), app.data.desktops.map(d => [d.id, d.online])], page: () => h('div', { class: 'setup' }, h('p', { class: 'dim' }, 'Loading…')), after: loadSetup },
 };
 
 // ---- the frame around the pages

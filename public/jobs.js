@@ -80,6 +80,28 @@ export function queueDialog(f, again) {
 const rgb = c => [1, 3, 5].map(i => parseInt((c || '#808080').slice(i, i + 2), 16));
 const fam = t => (t || '').toUpperCase().split(/[\s-]/)[0];
 export const sameMaterial = (a, b) => fam(a) === fam(b);
+/** A color in words, so it doesn't rest on telling two shades apart. */
+export function colorName(c) {
+  if (!/^#[0-9a-f]{6}/i.test(c || '')) return '';
+  const [r, g, b] = rgb(c).map(v => v / 255), max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2, d = max - min;
+  const s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+  if (l < 0.12) return 'Black';
+  if (s < 0.14 || d < 0.08) return l > 0.9 ? 'White' : l > 0.68 ? 'Light gray' : l > 0.38 ? 'Gray' : 'Dark gray';
+  let hue = d === 0 ? 0 : max === r ? 60 * (((g - b) / d) % 6) : max === g ? 60 * ((b - r) / d + 2) : 60 * ((r - g) / d + 4);
+  if (hue < 0) hue += 360;
+  if (hue >= 15 && hue < 48 && l < 0.42) return l < 0.25 ? 'Dark brown' : 'Brown';
+  const name = hue < 15 || hue >= 345 ? 'Red' : hue < 40 ? 'Orange' : hue < 68 ? 'Yellow' : hue < 160 ? 'Green' : hue < 195 ? 'Teal' : hue < 255 ? 'Blue' : hue < 290 ? 'Purple' : 'Pink';
+  return l < 0.28 ? `Dark ${name.toLowerCase()}` : l > 0.78 ? `Light ${name.toLowerCase()}` : name;
+}
+/** What fits on a tile: A1 stays A1, Head 2 becomes 2. */
+const tileText = l => String(l || '').replace(/^(head|tool|extruder|ams|nozzle)\s*/i, '').slice(0, 4);
+/** Far enough apart to point out. */
+export const colorFar = (a, b) => !!(a && b) && rgb(a).reduce((t, v, i) => t + (v - rgb(b)[i]) ** 2, 0) > 90 ** 2;
+/** A tile of the color with a name on it, in black or white, whichever reads on it. */
+export function swatch(c, text, small) {
+  const ok = /^#[0-9a-f]{6}/i.test(c || ''), [r, g, b] = rgb(ok ? c : '#808080'), dark = 0.2126 * r + 0.7152 * g + 0.0722 * b < 140;
+  return h('span', { class: `swatch${small ? ' small' : ''}${ok ? '' : ' unknown'}`, style: ok ? `background:${c.slice(0, 7)};color:${dark ? '#fff' : '#111'}` : '', 'aria-hidden': 'true' }, text);
+}
 export function bestSlot(f, slots) {
   const far = s => rgb(s.color).reduce((t, v, i) => t + (v - rgb(f.color)[i]) ** 2, 0);
   return slots.filter(s => s.type && fam(s.type) === fam(f.type)).sort((a, b) => far(a) - far(b))[0]?.id;
@@ -89,12 +111,24 @@ export function startDialog(j) {
   const { data } = app, p = data.printers.find(x => x.id === j.printer_id), m = data.models[p.model], busyNow = !isFree(p.status), pl = plateOf(j), slots = p.status.slots || [];
   const confirm = new Set();
   const spoolIn = s => data.spools.find(x => x.printer_id === p.id && x.slot === s.id);
-  const rows = (pl?.filaments || []).map(f => h('label', { class: 'map' },
-    h('span', null, h('span', { class: 'dot', color: f.color }), `${f.type || 'Filament'} ${f.id} `, h('span', { class: 'dim num' }, f.grams ? `${Math.round(f.grams)} g` : '')),
-    select(`f${f.id}`, [['', 'Choose…'], ...slots.map(s => {
-      const sp = spoolIn(s), short = sp && f.grams > sp.remaining ? `, only ${grams(sp.remaining)} left` : '';
-      return [s.id, `${s.label}: ${s.type || (s.unknown || s.id >= 247 ? 'not reported' : 'empty')}${short}`];
-    })], bestSlot(f, slots) ?? '', { required: true, 'data-pick': '' })));
+  // Each filament of the file, with the slots as color tiles to tap: the color, the slot's name on it, and what is loaded.
+  const rows = (pl?.filaments || []).map(f => {
+    const best = bestSlot(f, slots), picked = h('span', { class: 'picked' });
+    const show = () => {
+      const s = slots.find(x => String(x.id) === box.querySelector('input:checked')?.value);
+      picked.replaceChildren(...(s ? ['→ ', swatch(s.color, tileText(s.label), true), ` ${s.label}`, colorFar(f.color, s.color) && h('span', { class: 'off' }, ' Not the same color as the file')].filter(Boolean) : [h('span', { class: 'dim' }, 'Tap the slot to use')]));
+    };
+    const box = h('div', { class: 'slotchips', role: 'radiogroup', 'aria-label': `Slot for ${f.type || 'filament'} ${f.id}, ${colorName(f.color)}` }, slots.map(s => {
+      const sp = spoolIn(s), short = sp && f.grams > sp.remaining ? `Only ${grams(sp.remaining)} left` : '', what = s.type || (s.unknown || s.id >= 247 ? 'Not reported' : 'Empty');
+      return h('label', { class: `slotchip${s.type && !sameMaterial(s.type, f.type) ? ' other' : ''}${!s.type ? ' none' : ''}`, title: [s.label, s.name, s.type, s.color && colorName(s.color), short].filter(Boolean).join(', ') },
+        h('input', { type: 'radio', name: `f${f.id}`, value: String(s.id), checked: s.id === best, required: true, 'data-pick': '', onchange: show }),
+        swatch(s.color, tileText(s.label)), h('span', { class: 'what' }, h('b', null, what), s.color ? ` ${colorName(s.color)}` : ''),
+        (s.name && s.name !== s.type) ? h('span', { class: 'dim small clip' }, s.name) : null,
+        short ? h('span', { class: 'off small' }, short) : s.id === best ? h('span', { class: 'good small' }, 'Best match') : null);
+    }));
+    show();
+    return h('fieldset', { class: 'pickfil' }, h('legend', null, swatch(f.color, String(f.id)), h('span', null, h('b', null, `${f.type || 'Filament'} ${f.id}`), ` ${colorName(f.color)}`, h('span', { class: 'dim num' }, f.grams ? `, ${Math.round(f.grams)} g` : '')), picked), box);
+  });
   const warn = h('p', { class: 'note', hidden: true });
   // The same switches as on the printer's screen and in Bambu Handy. They start as the printer would choose.
   const toggle = (name, label, on, note) => h('label', { class: 'switch' }, h('input', { type: 'checkbox', name, checked: on }), h('span', { class: 'grow' }, label, note && h('small', { class: 'dim' }, note)));
@@ -113,7 +147,7 @@ export function startDialog(j) {
   when.addEventListener('change', () => drawWhen());
   let form;
   const dlg = open(`Print on ${p.name}`, [
-    h('div', { class: 'now' }, thumb(j.file_id, j.plate, pl?.thumb), h('div', null, h('h3', null, j.name), h('p', { class: 'dim' }, `Plate ${j.plate}${pl?.seconds ? `, about ${time(pl.seconds)}` : ''}`))),
+    h('div', { class: 'now' }, thumb(j.file_id, j.plate, pl?.thumb), h('div', null, h('h3', null, j.name), h('p', { class: 'dim' }, `Plate ${j.plate}${pl?.seconds ? `, about ${time((p.pace?.pace || 1) * pl.seconds)}` : ''}`))),
     rows.length > 0 && h('div', { class: 'stack' }, h('h3', null, 'Filament'), rows), opts,
     p.status.noStick && h('p', { class: 'note' }, `There is no ${m.nozzles ? 'USB stick' : 'memory card'} in ${p.name}. It can't take a file over the network without one, so put one in first.`),
     bedBox, h('div', { class: 'pair' }, field('When', when), atField), laterNote, sendNote, nozzleNote,
@@ -213,16 +247,17 @@ export function nextView(p) {
   const { sendOnly, canStart } = readyFor(p, waiting);
   return [s.state === 'finished' && meter(100, `${p.name} print progress`, 'full'),
     j ? [h('p', { class: 'jobname small clip', title: j.name }, h('span', { class: 'dim' }, s.state === 'finished' ? 'Clear the bed, then: ' : 'Next: '), j.name), j.note && h('p', { class: 'note' }, j.note), h('div', { class: 'row big2' }, runs() && iconButton(sendOnly ? 'upload' : 'play', sendOnly ? 'Send file' : 'Start print', () => startDialog(j), { cls: 'go', disabled: !canStart }))]
-      : [h('p', { class: 'jobname small dim' }, s.state === 'finished' ? 'Finished. Take the print off the bed.' : 'Nothing queued'), runs() && h('div', { class: 'row big2' }, iconButton('plus', 'Choose a print', () => pickDialog(p), { cls: 'go', disabled: !s.online || !!p.is_out }))],
+      : [h('p', { class: 'jobname small dim' }, s.state === 'finished' ? 'Finished. Take the print off the bed.' : 'Nothing queued'), runs() && h('div', { class: 'row big2' }, app.data.waiting.length > 0 && s.online && !p.is_out && iconButton('play', s.state === 'finished' ? 'Bed is clear, start next' : 'Start next', () => import('./many.js').then(m => m.nextDialog(p.id)), { cls: 'go' }), iconButton('plus', 'Choose a print', () => pickDialog(p), { cls: app.data.waiting.length ? '' : 'go', disabled: !s.online || !!p.is_out }))],
     waiting.length > 1 && h('button', { class: 'link small', onclick: () => app.go(`printer/${p.id}`) }, `${waiting.length - 1} more in the queue`)];
 }
 
 function queueInfo(j) {
+  if (j.status === 'sending' && j.note) return j.note; // waiting its turn to heat
   if (j.status === 'sending') return j.sendProgress > 0 ? `Sending, ${Math.round(j.sendProgress * 100)}%` : 'Sending…';
   if (j.status === 'starting') return 'Sent. Waiting for the printer to begin…';
   if (j.status === 'sent') return "On the printer. Start it on the printer's screen.";
-  const p = plateOf(j);
-  return [`Plate ${j.plate}`, p?.seconds && time(p.seconds), j.grams && grams(j.grams), j.asked && `asked by ${j.asked}`].filter(Boolean).join(' · ');
+  const p = plateOf(j), k = app.data.printers.find(x => x.id === j.printer_id)?.pace?.pace || 1;
+  return [`Plate ${j.plate}`, p?.seconds && time(p.seconds * k), j.grams && grams(j.grams), j.asked && `asked by ${j.asked}`].filter(Boolean).join(' · ');
 }
 export const waitingOn = p => app.data.jobs.filter(j => j.printer_id === p.id && j.status !== 'printing');
 
@@ -244,7 +279,7 @@ export function queueView(p, limit = Infinity) {
       h('div', { class: 'grow' }, h('p', { class: 'clip', title: j.name }, j.name), h('p', { class: 'dim small num' }, queueInfo(j)), j.start_at && h('p', { class: 'small planned' }, icon('history'), `Starts by itself ${new Date(j.start_at).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}`), j.due && h('p', { class: `small ${dueClass(j)}` }, dueText(j.due))),
       ['queued', 'sent'].includes(j.status) && limit === Infinity && iconButton('more', `More for ${j.name}`, () => more(j, i), { small: true }),
       j === first && h('button', { class: 'primary', disabled: !canStart, onclick: () => startDialog(j) }, sendOnly ? 'Send' : 'Start')),
-    j.status === 'sending' && h('progress', { max: 1, value: j.sendProgress > 0 ? j.sendProgress : undefined, 'aria-label': 'Sending' }),
-    j.note && h('p', { class: 'note' }, icon('alert'), j.note)))),
+    j.status === 'sending' && !j.note && h('progress', { max: 1, value: j.sendProgress > 0 ? j.sendProgress : undefined, 'aria-label': 'Sending' }),
+    j.note && j.status !== 'sending' && h('p', { class: 'note' }, icon('alert'), j.note)))),
   waiting.length > limit && h('button', { class: 'link', onclick: () => app.go(`printer/${p.id}`) }, `${waiting.length - limit} more in the queue`)].filter(Boolean);
 }
