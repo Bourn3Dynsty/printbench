@@ -21,7 +21,7 @@ const bambu = `<html><script id="product-jsonld" type="application/ld+json">${JS
 
 test('materials and variants from a shop\'s words', () => {
   assert.deepEqual(['Panchroma™ Matte PLA', 'Fiberon PA6-CF20', 'PolyLite PETG-rCF08', 'PLA Silk+', 'Support for PLA', 'TPU 95A HF', 'PolyMax PC-FR', 'Mystery'].map(materialOf).map(x => x.join()), ['PLA,PLA', 'PA6-CF,PA', 'PETG-CF,PETG', 'PLA,PLA', 'Support,Support', 'TPU,TPU', 'PC,PC', ',Other']);
-  assert.deepEqual(readVariant('Teal / Refill / 0.75 kg'), { color: 'Teal', size: 750, form: 'refill', wide: false, note: '' });
+  assert.deepEqual(readVariant('Teal / Refill / 0.75 kg'), { color: 'Teal', size: 750, form: 'refill', wide: false, grade: '', note: '' });
   assert.equal(readVariant('1.75mm / 1kg / Red').color, 'Red'); assert.equal(readVariant('2.85mm / 1kg / Red').wide, true);
 });
 
@@ -43,7 +43,7 @@ test('links from Amazon', () => {
 
 test('the catalog in the database: reading, price changes, watching, and buying the same again', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-goods-')); let list = poly(), others = 100, down = false, clock = Date.now();
-  const m = new Manager({ dataDir: dir, shops: { wait: async () => {}, now: () => clock, get: async u => (down ? new Response('no', { status: 503 }) : u.includes('polymaker') ? Response.json(list) : u.includes('pla-basic-filament') ? new Response(bambu) : new Response(bambu.replace('PLA Basic', 'Other').replaceAll('InStock', 'OutOfStock').replace('"41"', `"${others += 2}"`).replace('"42"', `"${others + 1}"`))) } }), app = createApp(m, { autostart: new Autostart(dir, dir) });
+  const m = new Manager({ dataDir: dir, shops: { wait: async () => {}, now: () => clock, get: async u => (down ? new Response('no', { status: 503 }) : u.includes('shop.polymaker') ? Response.json(list) : u.includes('pla-basic-filament') ? new Response(bambu) : new Response(bambu.replace('PLA Basic', 'Other').replaceAll('InStock', 'OutOfStock').replace('"41"', `"${others += 2}"`).replace('"42"', `"${others + 1}"`))) } }), app = createApp(m, { autostart: new Autostart(dir, dir) });
   await new Promise(ok => app.local.listen(0, '127.0.0.1', ok));
   t.after(() => { app.local.closeAllConnections(); app.local.close(); m.close(); fs.rmSync(dir, { recursive: true, force: true }); });
   const call = async (u, b) => { const r = await fetch(`http://localhost:${app.local.address().port}${u}`, { method: b ? 'POST' : 'GET', headers: { 'x-print-bench': '1' }, body: b && JSON.stringify(b) }); return { status: r.status, body: await r.json() }; };
@@ -57,10 +57,10 @@ test('the catalog in the database: reading, price changes, watching, and buying 
   assert.equal((await call('/api/goods/watch', { shop: 'polymaker', sku: '1' })).status, 200);
   list = poly('15.00'); clock += 864e5; assert.equal(c.stale(), true); await c.refresh();
   const v = (await call('/api/goods/item?shop=polymaker&handle=matte-pla')).body.variants.find(x => x.sku === '1');
-  assert.deepEqual([v.price, v.before, v.low, v.watched], [15, 19.99, 15, true]); assert.equal(alerts.length, 1); assert.match(alerts[0][2], /15\.00 USD at Polymaker, it was 19\.99/);  // title, then text
+  assert.deepEqual([v.price, v.before, v.low, v.watched], [15, 19.99, 15, true]); assert.equal(alerts.filter(a => /cheaper/.test(a[1])).length, 1); assert.match(alerts.find(a => /cheaper/.test(a[1]))[2], /15\.00 USD at Polymaker, it was 19\.99/);  // title, then text
   assert.equal((await call('/api/goods/refresh', {})).status, 429, 'just read');
   // When a shop is silent the old list stays.
-  down = true; clock += 864e5; await c.refresh(); assert.match(c.view().note, /Polymaker and Bambu Lab/); assert.equal(c.search({ q: 'matte black' }).total, 1);
+  down = true; clock += 864e5; await c.refresh(); assert.match(c.view().note, /Polymaker, MarsWork and Bambu Lab/); assert.equal(c.search({ q: 'matte black' }).total, 1);
   down = false; list = { products: poly().products.slice(1) }; await c.refresh(); assert.equal(c.search({ q: 'matte black' }).total, 0, 'no longer sold'); list = poly(); await c.refresh();
   // Buying again finds the exact color, and it arrives under the same name.
   m.saveSpool({ name: 'Bambu Lab PLA Basic Jade White', brand: 'Bambu Lab', material: 'PLA', color: '#FFFFFF', total: 1000, remaining: 90 }); m.saveSpool({ name: 'Mystery', brand: 'Polymaker', material: 'PLA', color: '#123456', total: 1000, remaining: 90 });

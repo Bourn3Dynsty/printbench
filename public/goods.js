@@ -9,22 +9,22 @@ export const small = (u, width) => (!u ? '' : u.includes('bblcdn') ? `${u}__op__
 const SITES = { us: 'www.amazon.com', eu: 'www.amazon.de', uk: 'www.amazon.co.uk', ca: 'www.amazon.ca', au: 'www.amazon.com.au' };
 /** Sorted by customer reviews, so well-rated filament comes first. */
 export const amazonSearch = q => `https://${SITES[app.data.prefs.region]}/s?k=${encodeURIComponent(q.trim() || '3D printer filament 1.75mm')}&s=review-rank`;
-const SHOPS = [['', 'All'], ['polymaker', 'Polymaker'], ['bambu', 'Bambu Lab'], ['amazon', 'Amazon']];
-const FAMILIES = ['PLA', 'PETG', 'ABS', 'ASA', 'TPU', 'PA', 'PC', 'PET', 'PPS', 'Support', 'Other'];
+const SHOPS = [['', 'All'], ['polymaker', 'Polymaker'], ['bambu', 'Bambu Lab'], ['marswork', 'MarsWork'], ['amazon', 'Amazon'], ['u3dps', 'Ultimate 3D Printing Store'], ['fabreeko', 'Fabreeko'], ['universe', 'Shop3D Universe'], ['usa3d', '3D Printing USA'], ['tiny', 'Tiny Machines 3D'], ['web', 'Other stores']];
+const FAMILIES = ['PLA', 'PETG', 'TPU', 'CF nylon', 'Nylon', 'ABS', 'ASA', 'PC', 'PET', 'PPS', 'Support', 'Other'];
 const weight = g => (g >= 1000 ? `${g / 1000} kg` : `${g} g`);
-const state = { q: '', shop: '', family: '', kind: 'filament', stock: '1', sort: '', page: 0, items: [], total: 0, shops: {}, families: {}, more: false, error: '', busy: false, run: 0, loaded: 0 };
+const state = { q: '', shop: '', family: '', type: '', types: {}, kind: 'filament', stock: '1', sort: '', page: 0, items: [], total: 0, shops: {}, families: {}, more: false, error: '', busy: false, run: 0, loaded: 0 };
 let grid, tops, typing;
 
 async function load(page = 0) {
   const run = ++state.run; Object.assign(state, { page, busy: true, error: '' }); draw();
   try {
-    const r = await api('GET', `/api/goods?${new URLSearchParams({ q: state.q, shop: state.shop, family: state.kind === 'filament' ? state.family : '', kind: state.kind, stock: state.stock, sort: state.sort, page })}`);
+    const r = await api('GET', `/api/goods?${new URLSearchParams({ q: state.q, shop: state.shop, family: state.kind === 'filament' ? state.family : '', type: state.kind === 'filament' ? state.type : '', kind: state.kind, stock: state.stock, sort: state.sort, page })}`);
     if (run !== state.run) return;
     Object.assign(state, r, { items: page ? [...state.items, ...r.items] : r.items, loaded: app.data.goods.at });
   } catch (e) { if (run !== state.run) return; state.error = e.message; }
   state.busy = false; draw();
 }
-export function lookFor(q) { Object.assign(state, { q, shop: '', family: '', kind: 'filament', items: [] }); load(); }
+export function lookFor(q) { Object.assign(state, { q, shop: '', family: '', type: '', kind: 'filament', items: [] }); load(); }
 
 const card = x => h('button', { class: 'card find-card', onclick: () => itemDialog(x) }, x.picture ? h('img', { src: small(x.picture, 360), alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' }) : h('div', { class: 'nopic' }, icon('filament')),
   h('span', { class: 'stack' }, h('b', null, x.name), h('span', { class: 'row between' }, h('span', { class: 'num' }, x.price ? `${x.count > 1 ? 'from ' : ''}${paid(x.price, x.currency)}` : 'No price yet'), h('small', { class: 'dim' }, x.available ? x.store : `${x.store}, sold out`)),
@@ -32,10 +32,11 @@ const card = x => h('button', { class: 'card find-card', onclick: () => itemDial
     x.sale && h('span', { class: 'pill good' }, 'On sale')));
 function draw() {
   if (!grid) return;
-  const press = (k, v, label, count) => h('button', { 'aria-pressed': state[k] === v ? 'true' : 'false', onclick: () => { state[k] = state[k] === v && v ? '' : v; load(); } }, h('b', null, label), h('small', { class: 'dim num' }, `${count} ${count === 1 ? 'product' : 'products'}`));
+  const press = (k, v, label, count) => h('button', { 'aria-pressed': state[k] === v ? 'true' : 'false', onclick: () => { state[k] = state[k] === v && v ? '' : v; if (k === 'family') state.type = ''; load(); } }, h('b', null, label), h('small', { class: 'dim num' }, `${count} ${count === 1 ? 'product' : 'products'}`));
   const all = Object.values(state.shops).reduce((a, b) => a + b, 0);
-  tops.replaceChildren(h('div', { class: 'mats', role: 'group', 'aria-label': 'Shop' }, SHOPS.map(([k, label]) => press('shop', k, label, k ? state.shops[k] || 0 : all))),
-    state.kind === 'filament' ? h('div', { class: 'mats', role: 'group', 'aria-label': 'Material' }, FAMILIES.filter(f => state.families[f] || state.family === f).map(f => press('family', f, f, state.families[f] || 0))) : '');
+  tops.replaceChildren(h('div', { class: 'mats', role: 'group', 'aria-label': 'Shop' }, SHOPS.filter(([k]) => ['', 'polymaker', 'bambu', 'marswork', 'amazon', state.shop].includes(k) || state.shops[k]).map(([k, label]) => press('shop', k, label, k ? state.shops[k] || 0 : all))),
+    state.kind === 'filament' ? h('div', { class: 'mats', role: 'group', 'aria-label': 'Material' }, FAMILIES.filter(f => state.families[f] || state.family === f).map(f => press('family', f, f, state.families[f] || 0))) : '',
+    state.kind === 'filament' && state.family && Object.keys(state.types).length > 1 ? h('div', { class: 'mats types', role: 'group', 'aria-label': `Types of ${state.family}` }, Object.keys(state.types).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).map(t => press('type', t, t, state.types[t]))) : '');
   const amazon = state.shop === 'amazon' || state.shop === '';
   grid.replaceChildren(...[state.error && h('p', { class: 'note' }, state.error),
     state.busy && !state.items.length ? h('p', { class: 'dim' }, 'Looking…') : !state.items.length && !state.error && h('p', { class: 'dim' }, state.shop === 'amazon' ? 'Nothing saved yet. Find it on Amazon, copy its link and paste it here. It is then kept with its price, ready to buy again.' : app.data.goods.busy ? 'The shops are being read for the first time. This takes about two minutes.' : 'Nothing matches that.'),
@@ -85,10 +86,10 @@ function itemDialog(x) {
 
 /** The same filament on Amazon: what you saved there before, or a way to find it and keep it. */
 function amazonToo(v, r, box, count) {
-  const brand = x => (x.shop === 'polymaker' ? 'Polymaker' : x.shop === 'bambu' ? 'Bambu Lab' : '');
+  const brand = x => (x.shop === 'polymaker' ? 'Polymaker' : x.shop === 'bambu' ? 'Bambu Lab' : x.shop === 'marswork' ? 'MarsWork' : '');
   // "Panchroma Matte PLA" in "Matte Charcoal Black": the color without the words the name already has.
   const said = new Set(r.name.toLowerCase().split(/\s+/)), hue = String(v.color || '').split(/\s+/).filter(w => !said.has(w.toLowerCase())).join(' ');
-  const from = () => ({ name: [r.name, hue].filter(Boolean).join(' '), brand: brand(v), material: v.material || r.material, color: v.color, hex: v.hex, size: v.size, count: +count.value || 1, search: [brand(v), r.name.replace(/^(Polymaker|Bambu Lab)\s+/i, ''), hue, v.size >= 1000 ? `${v.size / 1000}kg` : v.size && `${v.size}g`].filter(Boolean).join(' ') });
+  const from = () => ({ name: [r.name, hue].filter(Boolean).join(' '), brand: brand(v), material: v.material || r.material, color: v.color, hex: v.hex, size: v.size, count: +count.value || 1, search: [brand(v), r.name.replace(/^(Polymaker|Bambu Lab|MarsWork)\s+/i, ''), hue, v.size >= 1000 ? `${v.size / 1000}kg` : v.size && `${v.size}g`].filter(Boolean).join(' ') });
   box.replaceChildren(h('h3', null, 'On Amazon'), h('p', { class: 'dim small' }, 'Looking…'));
   api('GET', `/api/goods/twins?${new URLSearchParams({ shop: v.shop, sku: v.sku })}`).then(({ twins }) => {
     if (!box.isConnected) return;

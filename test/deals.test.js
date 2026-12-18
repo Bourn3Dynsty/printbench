@@ -6,6 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { Manager } from '../lib/manager.js';
 import { readHunt } from '../lib/deals.js';
+import { typeOf, brandOf, materialOf } from '../lib/catalog.js';
+import { readReseller } from '../lib/shops.js';
 import { createApp } from '../server.js';
 import { Autostart } from '../lib/startup.js';
 
@@ -21,7 +23,7 @@ function fakeSdk(answers, seen) {
   class APIError extends Error { constructor(status, m) { super(m); this.status = status; } }
   class AuthenticationError extends APIError {} class PermissionDeniedError extends APIError {} class RateLimitError extends APIError {} class BadRequestError extends APIError {}
   class Anthropic {
-    constructor(o) { seen.options = o; this.beta = { messages: { create: async r => { seen.requests.push(structuredClone(r)); const a = answers.shift(); if (a instanceof Error) throw a; return a; } } }; }
+    constructor(o) { seen.options = o; this.beta = { messages: { create: async r => { seen.requests.push(structuredClone(r)); const a = answers.shift() || { stop_reason: 'tool_use', usage: {}, content: [{ type: 'tool_use', id: 'none', name: 'report_offers', input: { offers: [], promos: [] } }] }; if (a instanceof Error) throw a; return a; } } }; }
     static APIError = APIError; static AuthenticationError = AuthenticationError; static PermissionDeniedError = PermissionDeniedError; static RateLimitError = RateLimitError; static BadRequestError = BadRequestError;
   }
   return { sdk: async () => ({ default: Anthropic }), AuthenticationError };
@@ -37,7 +39,7 @@ test('deals across shops, what filament cost, and Amazon prices from the AI', as
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-deals-')), seen = { requests: [] }, answers = [];
   const { sdk, AuthenticationError } = fakeSdk(answers, seen);
   let list = poly(), clock = Date.now();
-  const m = new Manager({ dataDir: dir, shops: { wait: async () => {}, now: () => clock, get: async u => (u.includes('polymaker') ? Response.json(list) : u.includes('pla-matte') ? new Response(bambu) : new Response('gone', { status: 404 })) }, ai: { sdk, env: {} } });
+  const m = new Manager({ dataDir: dir, shops: { wait: async () => {}, now: () => clock, get: async u => (u.includes('shop.polymaker') ? Response.json(list) : u.includes('pla-matte') ? new Response(bambu) : new Response('gone', { status: 404 })) }, ai: { sdk, env: {} } });
   const app = createApp(m, { autostart: new Autostart(dir, dir) });
   await new Promise(ok => app.local.listen(0, '127.0.0.1', ok));
   t.after(() => { app.local.closeAllConnections(); app.local.close(); m.close(); fs.rmSync(dir, { recursive: true, force: true }); });
@@ -85,9 +87,9 @@ test('deals across shops, what filament cost, and Amazon prices from the AI', as
       { target: 1, title: 'No price', brand: 'x', color: 'Charcoal Black', link: 'https://www.amazon.com/dp/B0POLY0003', price: 0, grams: 1000, in_stock: true },
       { target: 9, title: 'Other', brand: 'x', color: 'Red', link: 'https://www.amazon.com/dp/B0POLY0004', price: 10, grams: 1000, in_stock: true }] } }], usage: { input_tokens: 20000, output_tokens: 1000, server_tool_use: { web_search_requests: 1 } } });
   assert.equal((await call('/api/ai/look', {})).status, 200); await m.scout.busy;
-  assert.equal(seen.options.apiKey, key); assert.equal(seen.requests.length, 2);
+  assert.equal(seen.options.apiKey, key); assert.equal(seen.requests.length, 6, 'one paused pass and four more: everyday, TPU, engineering, coupons');
   const [first, second] = seen.requests;
-  assert.equal(first.model, 'claude-opus-5-5'); assert.deepEqual(first.tools[0].allowed_domains, ['amazon.com']); assert.equal(first.tools[2].strict, true); assert.equal(first.fallbacks, 'default');
+  assert.equal(first.model, 'claude-opus-5-5'); assert.ok(['amazon.com', 'filamenthound.com', 'microcenter.com'].every(d => first.tools[0].allowed_domains.includes(d))); assert.ok(!first.tools[1].allowed_domains.includes('amazon.com'), 'Amazon lets no AI open its pages'); assert.equal(first.tools[2].strict, true); assert.equal(first.fallbacks, 'default');
   assert.match(first.messages[0].content, /PLA Matte Charcoal Black/); assert.match(first.messages[0].content, /Bambu Lab, Polymaker, MarsWork/); assert.match(first.messages[0].content, /4\.3 stars or more from at least 100 ratings/);
   assert.equal(m.db.get("SELECT COUNT(*) n FROM goods WHERE shop = 'amazon' AND sku IN ('B0POLY0005', 'B0POLY0006', 'B0POLY0007')").n, 0, 'badly rated, barely rated and unrated listings are not kept');
   assert.deepEqual(Object.values(m.db.get("SELECT rating, ratings FROM goods WHERE sku = 'B0POLY0001'")), [4.6, 3120]); assert.equal(second.container, 'c1'); assert.equal(second.messages[1].role, 'assistant', 'a paused turn is sent back as it was');
@@ -196,4 +198,93 @@ test('a Polymaker filament can be ordered on Amazon instead, and Buy again goes 
   assert.equal(r.store, 'Amazon');
   const w = m.wantList().find(x => x.state === 0);
   assert.equal(w.shop, 'Amazon'); assert.match(w.link, /\/dp\/B0TERRA001$/);
+});
+
+test('MarsWork: its own shop, bulk steps, and the cheapest kilogram anywhere', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-mars-')), seen = { requests: [] }, answers = [], { sdk } = fakeSdk(answers, seen);
+  const mars = { products: [
+    { handle: 'pla-basic', title: 'MarsWork  PLA Basic Filament', product_type: '3D Printer Filament', variants: [variant(11, 'Red / Filament with Spool', '19.98'), variant(12, 'Red / Refill', '16.98'), variant(13, 'White / Refill', '16.98'), variant(14, 'Black / Refill', '16.98', { available: false })] },
+    { handle: 'bundle', title: 'MarsWork PLA Basic 250g Bundle', product_type: '', variants: [variant(21, '8-Color Bundle (250g x 8pcs)', '34.99')] },
+    { handle: 'x-deposit', title: '$5 Deposit', variants: [variant(31, 'Default Title', '5.00')] }, { handle: 'spool-s1', title: 'Reusable Spool S1', variants: [variant(41, '4-Pack', '33.99')] }] };
+  let clock = Date.now(), asked = [];
+  const m = new Manager({ dataDir: dir, shops: { wait: async () => {}, now: () => clock, get: async u => { asked.push(u); return u.includes('bulk-sale') ? new Response('<p>Subscribe &amp; Get 10% Off Your First Order!</p><b>3 rolls</b> free shipping. <b>4 rolls</b> 20% off. 8 rolls 25% off. 12 rolls 30% off.') : u.includes('marswork3d.com') ? Response.json(mars) : u.includes('shop.polymaker') ? Response.json(poly()) : new Response(bambu); } }, ai: { sdk, env: {}, now: () => clock } });
+  t.after(() => { m.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  await m.catalog.refresh();
+  let d = m.dealsView();
+  assert.deepEqual(d.top.filter(x => x.shop === 'marswork' && x.available).map(x => [x.name, x.form, x.each, x.low, x.colors, x.pack]), [['MarsWork PLA Basic Filament', 'refill', 16.98, 11.89, 2, false], ['MarsWork PLA Basic 250g Bundle', 'spool', 17.5, 17.5, 1, true], ['MarsWork PLA Basic Filament', 'spool', 19.98, 13.99, 1, false]]);
+  const score = x => (x.typical ? 1 - x.each / x.typical : x.off / 200), ready = d.top.filter(x => x.available).map(score); assert.deepEqual(ready, ready.toSorted((a, b) => b - a), 'best deal first'); assert.equal(d.top.at(-1).available, 0, 'what is sold out comes last');
+  assert.deepEqual(d.promos.map(p => p.title), ['4 rolls 20% off, 8 rolls 25% off, 12 rolls 30% off', '10% off your first order']);
+  m.addHunt({ text: 'PLA Red', most: 0 }); d = m.dealsView(); assert.deepEqual([d.targets[0].best.store, d.targets[0].best.price, d.targets[0].best.bulk.each], ['MarsWork', 16.98, 11.89]);
+  m.wantGoods('marswork', '12', 2); assert.deepEqual([m.wantList()[0].store, m.wantList()[0].variant], ['marswork', '12']); // goes into MarsWork's own cart
+  // The quick shops are asked again every hour, Bambu Lab every six hours.
+  asked = []; m.catalog.refreshIfOld(); assert.equal(asked.length, 0); clock += 3600e3; m.catalog.refreshIfOld(); await m.catalog.busy; assert.equal(asked.filter(u => /shop\.polymaker|marswork/.test(u)).length, 3); assert.ok(!asked.some(u => u.includes('bambulab')));
+
+  // The AI starts by itself, also with nothing on any list, and brings coupons, packs and shop deals.
+  m.dropHunt(m.huntList()[0].id); m.db.run('DELETE FROM wants'); assert.deepEqual([...new Set(m.scoutTargets().map(x => x.lane))], ['daily', 'tpu', 'tough']);
+  m.scout.setKey(`sk-ant-api03-${'x'.repeat(40)}`); const alerts = []; m.on('alert', (...a) => alerts.push(a));
+  const offer = o => ({ target: 1, brand: 'Elegoo', color: 'Black', grams: 1000, in_stock: true, rating: 4.5, ratings: 900, before: 0, coupon: '', ...o }), promo = { store: 'Polymaker', title: '20% off 4 rolls', detail: 'All PLA.', code: 'ROLL4', link: 'https://shop.polymaker.com/sale', ends: '' };
+  answers.push({ stop_reason: 'tool_use', usage: {}, content: [{ type: 'tool_use', id: 't', name: 'report_offers', input: { offers: [
+    offer({ title: 'Polymaker PLA 4 pack', brand: 'Polymaker', link: 'https://www.amazon.com/dp/B0PACK0001', price: 36, grams: 4000, before: 40, coupon: 'Clip the 10% coupon' }),
+    offer({ title: 'MarsWork PLA Matte White', brand: 'MarsWork', link: 'https://www.amazon.com/dp/B0PACK0002', price: 12.99, rating: 0, ratings: 0 }),
+    offer({ title: 'NoName PLA', brand: 'NoName', link: 'https://www.amazon.com/dp/B0PACK0003', price: 5, rating: 0, ratings: 0 }),
+    offer({ title: 'Elegoo PETG', link: 'https://www.amazon.com/dp/B0PACK0004', price: 5 })], promos: [promo, { ...promo, title: 'Trick', link: 'https://shop.polymaker.com.evil.example/' }, { ...promo, title: 'Old', code: 'OLD', ends: '2020-01-01' }] } }] });
+  answers.push(undefined, undefined, { stop_reason: 'tool_use', usage: {}, content: [{ type: 'tool_use', id: 'p', name: 'report_offers', input: { offers: [], promos: answers[0].content[0].input.promos } }] });
+  m.scout.lookIfDue(() => m.scoutTargets()); await m.scout.busy; d = m.dealsView();
+  assert.deepEqual(d.top.filter(x => x.origin === 'ai').sort((a, b) => a.each - b.each).map(x => [x.name, x.each, x.off, x.coupon, x.pack]), [['Polymaker PLA 4 pack', 9, 10, 'Clip the 10% coupon', true], ['MarsWork PLA Matte White', 12.99, 0, '', false]]);
+  assert.ok(!d.top.some(x => /NoName|Elegoo PETG/.test(x.name)), 'no stars and no known brand, or another material: left out');
+  assert.deepEqual(d.promos.filter(p => p.origin === 'ai').map(p => p.code), ['ROLL4']); assert.deepEqual(alerts.filter(a => a[0] === 'deals' && !/lowest/i.test(a[1])).map(a => a[2]), ['Polymaker: 20% off 4 rolls (code ROLL4)']);
+  m.scout.lookIfDue(() => m.scoutTargets()); assert.equal(m.scout.busy, null, 'not again the same day');
+  m.scout.setDaily(true, 6); clock += 6 * 3600e3; answers.push({ stop_reason: 'tool_use', usage: {}, content: [{ type: 'tool_use', id: 't', name: 'report_offers', input: { offers: [], promos: [promo] } }] });
+  m.scout.lookIfDue(() => m.scoutTargets()); await m.scout.busy; assert.equal(alerts.filter(a => a[0] === 'deals' && !/lowest/i.test(a[1])).length, 1, 'told once'); assert.match(m.scout.view().note, /no price it could be sure of/);
+});
+
+test('filament types: TPU by hardness, carbon fiber nylon by grade, and who made it', () => {
+  const type = (name, note = '', shop = 'bambu') => typeOf({ shop, name, note, material: materialOf(name)[0], family: materialOf(name)[1] }).join(' > ');
+  for (const [name, want, note] of [['TPU 95A HF', 'TPU > TPU 95A HF'], ['PolyFlex TPU95-HF', 'TPU > TPU 95A HF'], ['PolyFlex TPU90', 'TPU > TPU 90A'], ['Polymaker TPU95 Matte', 'TPU > TPU 95A'], ['TPU for AMS', 'TPU > TPU for AMS'], ['TPU 85A / TPU 90A', 'TPU > TPU 85A', 'TPU 85A'], ['TPU 85A / TPU 90A', 'TPU > TPU 90A', 'TPU 90A, White'],
+    ['Fiberon PA6-CF20', 'CF nylon > PA6-CF'], ['PAHT-CF', 'CF nylon > PAHT-CF'], ['Carbon Fiber Nylon', 'CF nylon > Nylon CF, grade not given'], ['PA6-GF', 'Nylon > PA6-GF'], ['PLA Silk+', 'PLA > PLA Silk'], ['Panchroma Gradient Galaxy', 'PLA > PLA special'], ['PETG HF', 'PETG > PETG HF'], ['PC FR', 'PC > PC FR']]) assert.equal(type(name, note), want, name);
+  assert.deepEqual([brandOf({ shop: 'amazon', name: 'PolyFlex TPU95', note: '' }), brandOf({ shop: 'amazon', name: 'PLA', note: 'Elegoo' }), brandOf({ shop: 'fabreeko', name: 'Bambu Lab PA6-CF', note: '' })], ['Polymaker', 'Elegoo', 'Bambu Lab']);
+});
+
+test('resellers: each way of writing a title, and nothing without a clear weight', () => {
+  const p = (title, variants, more) => ({ handle: 'x-' + title.length, title, vendor: 'Bambu Lab', product_type: 'Filament', variants, ...more });
+  const rows = readReseller({ products: [
+    p('Gray - Bambu Lab PETG Basic Filament - 1.75mm, 1kg', [variant(1, 'Refill', '13.99')]), p('Bambu Lab TPU 90A Filament - 1.75mm (1kg) - Blaze', [variant(2, 'Default Title', '53.99')]),
+    p('Bambu Lab PA6-CF Filament', [variant(3, 'Default Title', '79.99')], { body_html: '<p>Bambu Lab PA6-CF Filament - 1.75mm (1kg)</p>' }), p('Bambu Lab PPS-CF Filament', [variant(4, 'Default Title', '129.99')]),
+    p('Bambu Lab PET-CF (1.75mm, Black) (71100)', [variant(5, '.5kg Black (71100)', '44.99')]), p('Bambu Lab TPU 75A (2.85mm, 1kg)', [variant(6, 'Black (56100)', '47.99')]), p('Bambu Lab PLA CMYK Lithophane Bundle (1.75mm, 1kg x 4)', [variant(7, 'Default Title', '65.99')]),
+    p('Bambu Lab Reusable Spool', [variant(8, 'Low Temp', '11.99')]), p('Sunlu PLA 1kg', [variant(9, 'Default Title', '9.99')], { vendor: 'Sunlu' })] }, 'universe');
+  assert.deepEqual(rows.map(r => [r.name, r.color, r.size, r.form, r.kind, r.note]), [['Bambu Lab PETG Basic', 'Gray', 1000, 'refill', 'filament', ''], ['Bambu Lab TPU 90A', 'Blaze', 1000, 'spool', 'filament', ''], ['Bambu Lab PA6-CF', '', 1000, 'spool', 'filament', ''],
+    ['Bambu Lab PET-CF', 'Black', 500, 'spool', 'filament', ''], ['Bambu Lab TPU 75A', 'Black', 1000, 'spool', 'filament', '2.85 mm'], ['Bambu Lab PLA CMYK Lithophane Bundle', '', 4000, 'spool', 'pack', '']]);
+});
+
+test('your brands side by side at every store, and the AI look: passes, other stores, a closed store and the monthly limit', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-side-')), seen = { requests: [] }, answers = [], { sdk } = fakeSdk(answers, seen), BadRequest = (await sdk()).default.BadRequestError;
+  let clock = Date.UTC(2026, 11, 10), price = '79.99';
+  const shelf = () => ({ products: [{ handle: 'pa6', title: 'Bambu Lab PA6-CF (1.75mm, 1kg)', vendor: 'Bambu Lab', product_type: 'Filament', variants: [variant(1, 'Black', price)] }, { handle: 'paht', title: 'Bambu Lab PAHT-CF (1.75mm, 0.5kg)', vendor: 'Bambu Lab', product_type: 'Filament', variants: [variant(2, 'Black', '49.99', { available: false })] }] });
+  const m = new Manager({ dataDir: dir, shops: { wait: async () => {}, now: () => clock, get: async u => (u.includes('/tpu/') ? Response.json({ products: [] }) : u.includes('shop3duniverse') || u.includes('fabreeko') ? Response.json(shelf()) : new Response('gone', { status: 404 })) }, ai: { sdk, env: {}, now: () => clock } });
+  t.after(() => { m.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const alerts = []; m.on('alert', (...a) => alerts.push(a));
+  await m.catalog.refresh(); let d = m.dealsView(), row = d.table.find(x => x.type === 'PA6-CF');
+  assert.deepEqual([row.group, row.cells['Bambu Lab'].each, row.cells['Bambu Lab'].stores, row.cells.Polymaker], ['CF nylon', 79.99, 2, undefined]);
+  assert.deepEqual([d.table.find(x => x.type === 'PAHT-CF').cells['Bambu Lab'].each, d.table.find(x => x.type === 'PAHT-CF').cells['Bambu Lab'].available], [99.98, 0], 'half a kilogram, and sold out');
+  assert.deepEqual(m.catalog.search({ family: 'CF nylon', stock: '' }).types, { 'PA6-CF': 2, 'PAHT-CF': 2 }); assert.equal(m.catalog.search({ q: 'carbon fiber nylon', stock: '' }).total, 4);
+  // A new lowest price is told once.
+  price = '69.99'; clock += 3600e3; m.catalog.refreshIfOld(); await m.catalog.busy; price = '69.99'; clock += 3600e3; m.catalog.refreshIfOld(); await m.catalog.busy;
+  const lows = alerts.filter(a => /lowest/i.test(a[1])); assert.equal(lows.length, 1); assert.match(lows[0][2], /PA6-CF: 69\.99 USD\/kg, Bambu Lab PA6-CF at .* \(it was 79\.99\)/);
+
+  m.scout.setKey(`sk-ant-api03-${'x'.repeat(40)}`);
+  const offer = o => ({ target: 1, brand: 'Polymaker', color: 'Black', grams: 500, in_stock: true, rating: 0, ratings: 0, before: 0, coupon: '', ...o }), report = offers => ({ stop_reason: 'tool_use', usage: { input_tokens: 100000, output_tokens: 1000, server_tool_use: { web_search_requests: 5 } }, content: [{ type: 'tool_use', id: 't', name: 'report_offers', input: { offers, promos: [] } }] });
+  answers.push(new BadRequest(400, 'These domains are not accessible to our user agent: [walmart.com]'), undefined, undefined, report([
+    offer({ title: 'Polymaker Fiberon PA6-CF20', link: 'https://www.microcenter.com/product/1/fiberon-pa6-cf20?src=x', price: 29.99 }), offer({ title: 'Polymaker Fiberon PA6-GF25', link: 'https://www.microcenter.com/product/2/pa6-gf', price: 25 }),
+    offer({ title: 'Polymaker Fiberon PA6-CF20', link: 'https://www.microcenter.com.evil.example/product/3', price: 20 }), offer({ title: 'Elegoo PA6-CF', brand: 'Elegoo', link: 'https://www.walmart.com/ip/4444', price: 20, rating: 4.8, ratings: 900 }),
+    offer({ title: 'Polymaker PA12-CF', link: 'https://www.amazon.com/dp/B0NYLON001', price: 45 })]));
+  m.scout.lookIfDue(() => m.scoutTargets()); await m.scout.busy;
+  assert.deepEqual([seen.requests[0].tools[0].allowed_domains.includes('walmart.com'), seen.requests[1].tools[0].allowed_domains.includes('walmart.com')], [true, false], 'a store that shuts out AI is left out and the look goes on');
+  d = m.dealsView(); row = d.table.find(x => x.type === 'PA6-CF'); assert.deepEqual([row.cells.Polymaker.store, row.cells.Polymaker.each, row.cells.Polymaker.link], ['Micro Center', 59.98, 'https://www.microcenter.com/product/1/fiberon-pa6-cf20']);
+  assert.equal(d.table.find(x => x.type === 'PA12-CF').cells.Polymaker.store, 'Amazon'); assert.equal(m.scout.view().found, 2, 'the other filler, the fake store and another brand are left out');
+  // What it may cost in a month.
+  assert.deepEqual([m.scout.month(), m.scout.cap()], [0.47, 20]); m.scout.setDaily(true, 3, 1); assert.throws(() => m.scout.setDaily(true, 3, 0), /limit/);
+  m.scout.addCost(0.4); clock += 5 * 3600e3; m.scout.lookIfDue(() => m.scoutTargets()); assert.equal(m.scout.busy, null, 'over the limit, so not by itself');
+  clock = Date.UTC(2027, 0, 1, 12); assert.equal(m.scout.month(), 0); m.scout.lookIfDue(() => m.scoutTargets()); assert.ok(m.scout.busy, 'a new month'); await m.scout.busy;
+  // Prices nobody saw for three days are dropped.
+  assert.equal(m.dealsView().table.some(x => x.type === 'PA12-CF'), false);
 });

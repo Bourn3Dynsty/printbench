@@ -52,7 +52,7 @@ test('looking in shops: words only, kept for a while, and a pause when asked', a
   status = 429; await assert.rejects(s.item({ store: 'snapmaker', handle: 'other' }), /pause/);
   const n = asked.length; await assert.rejects(s.item({ store: 'snapmaker', handle: 'third' }), /pause/); assert.equal(asked.length, n, 'not asked again during the pause');
   status = 200; clock = 61000; await s.item({ store: 'snapmaker', handle: 'third' });
-  status = 500; const all = await s.search({ q: 'new words' }); assert.deepEqual([all.items.length, all.quiet.length], [0, 2]);
+  status = 500; const all = await s.search({ q: 'new words' }); assert.deepEqual([all.items.length, all.quiet.length], [0, 3]);
 });
 
 test('the shopping list, from adding to arriving', async t => {

@@ -64,8 +64,8 @@ test('a server and a desktop: connect, open a model there, send files, and stay 
   const { Desktop } = await import(pathToFileURL(path.join(top, 'app/desktop/desktop.js'))), opened = [], said = [];
   const launcher = { list: async () => [{ id: 'bambu' }, { id: 'evil' }], open: async (w, f, n) => { if (w === 'orca') throw new Error('not here'); opened.push([w, n, fs.readFileSync(f, 'utf8')]); return 'Bambu Studio'; } };
   const starts = { file: 'x', on: false, turn(on) { this.on = on; } };
-  const d = new Desktop({ home: path.join(home, '.print-bench'), folder: path.join(home, 'Print Bench'), downloadsDir: path.join(home, 'Downloads'), app: path.join(top, 'app'), launcher, autostart: starts, say: t => said.push(t), waitMs: 300 });
-  helper = d;
+  const d = new Desktop({ home: path.join(home, '.print-bench'), folder: path.join(home, 'Print Bench'), downloadsDir: path.join(home, 'Downloads'), desktopDir: path.join(home, 'Desktop'), pick: async () => picked, app: path.join(top, 'app'), launcher, autostart: starts, say: t => said.push(t), waitMs: 300 });
+  let picked = ''; helper = d;
   const ends = d.run(); await until(() => d.online, 'the line');
   all = await snapshot(); const desk = all.desktops[0].id, shape = all.shapes[0].id; assert.deepEqual(all.desktops[0].slicers, [{ id: 'bambu', name: 'Bambu Studio' }]);
   assert.deepEqual((await call('POST', `/api/shapes/${shape}/open`, { with: 'bambu', desktop: desk })).body, { name: 'Bambu Studio' }); assert.deepEqual(opened, [['bambu', 'cube.stl', stl('cube')]]);
@@ -82,6 +82,27 @@ test('a server and a desktop: connect, open a model there, send files, and stay 
   d.online = true; await d.sweep(Date.now()); await d.sweep(Date.now() + 5000); d.online = false; assert.equal(d.dl().done.length, 0); // could not be sent, so it isn't ticked off
   server = start(path.join(ROOT, 'server.js'), env); await until(() => d.online, 'the line again');
   await d.sweep(Date.now() + 10000); assert.deepEqual((await snapshot()).shapes.map(s => s.name).sort(), ['cube.stl', 'new.stl']); assert.equal(d.dl().done.length, 1);
+
+  // Watched folders: what was there stays out, new and re-saved files come in, the originals stay, and the server can't name a folder.
+  const top2 = path.join(home, 'Desktop'), parts = path.join(dir, 'Parts'), put = (at, text) => { fs.mkdirSync(path.dirname(at), { recursive: true }); fs.writeFileSync(at, text); };
+  put(path.join(top2, 'before.stl'), stl('before')); put(path.join(top2, 'notes.txt'), 'x'); fs.mkdirSync(parts);
+  const folders = b => call('POST', `/api/desktops/${desk}`, { do: 'folders', ...b }), listed = async () => (await call('GET', '/api/desktops')).body.desktops[0].folders, names = async () => (await snapshot()).shapes.map(s => `${s.folder}/${s.name}`).sort();
+  clearInterval(d.clock); let t = Date.now(); const step = async () => { await d.sweepFolders(t += 5000); await d.sweepFolders(t += 5000); };
+  assert.equal((await folders({ op: 'desktop', on: true })).status, 200); assert.deepEqual(await listed(), [{ path: top2, desktop: true, here: true }]);
+  const had = await names(); await step(); assert.deepEqual(await names(), had);
+  put(path.join(top2, 'bracket.stl'), stl('aa')); put(path.join(top2, 'Gifts', 'star.stl'), stl('star')); put(path.join(top2, 'bad.stl'), ''); await step();
+  assert.deepEqual(await names(), [...had, '/bracket.stl', 'Gifts/star.stl'].sort()); await step(); assert.equal((await names()).length, had.length + 2);
+  await wait(30); put(path.join(top2, 'bracket.stl'), stl('bb')); await step(); assert.equal((await names()).filter(n => n === '/bracket.stl').length, 2); // saved again, the same size
+  assert.equal((await folders({ op: 'all', path: top2 })).status, 200); await step(); assert.ok((await names()).includes('/before.stl')); assert.equal((await names()).length, had.length + 4);
+  assert.deepEqual(fs.readdirSync(top2).sort(), ['Gifts', 'bad.stl', 'before.stl', 'bracket.stl', 'notes.txt']);
+  picked = parts; assert.equal((await folders({ op: 'pick' })).status, 200); put(path.join(parts, 'gear.stl'), stl('gear')); await step(); assert.ok((await names()).includes('Parts/gear.stl'));
+  assert.match((await folders({ op: 'pick' })).body.error, /already on the list/); picked = ''; assert.equal((await folders({ op: 'pick' })).status, 200);
+  for (const p of [home, path.parse(home).root, path.join(home, 'Print Bench', 'Gifts'), path.join(home, 'Downloads'), path.join(home, 'gone')]) { picked = p; const os2 = await folders({ op: 'pick' }); if (p !== home) assert.equal(os2.status, 502, p); else if (os2.status === 200) await folders({ op: 'remove', path: home }); }
+  assert.match((await folders({ op: 'all', path: home })).body.error, /no longer on the list/); assert.equal((await folders({ op: 'add', path: home })).status, 400);
+  assert.ok(!JSON.stringify((await snapshot()).desktops).includes('Parts')); // which folders stays with the owner
+  assert.equal((await folders({ op: 'remove', path: parts })).status, 200); await folders({ op: 'desktop', on: false }); assert.deepEqual(await listed(), []);
+  put(path.join(top2, 'later.stl'), stl('later')); await step(); assert.ok(!(await names()).includes('/later.stl'));
+  d.clock = setInterval(() => d.sweep(), 4000);
 
   // What its key can't do, and what others can't do with it.
   const bearer = { Authorization: `Bearer ${key}`, 'X-Api-Key': key, 'X-Print-Bench': '1' };
@@ -106,7 +127,7 @@ test('a server and a desktop: connect, open a model there, send files, and stay 
   assert.equal((await call('GET', '/api/keys')).status, 401); cookie = (await call('POST', '/api/signin', { password: 'correct horse' })).cookie;
   all = await snapshot(); assert.deepEqual([all.printers.map(p => p.name), all.shapes.map(s => s.name), all.desktops.map(x => [x.name, x.online])], [['From PC'], ['mine.stl'], [['Main desktop', true]]]);
   assert.equal((await call('GET', '/api/shapes/1/get')).buf.toString(), 'hello'); assert.equal(fs.readFileSync(path.join(data, 'films/7/film.mp4'), 'utf8'), 'film'); assert.ok(!fs.existsSync(path.join(data, 'incoming')));
-  const aside = path.join(data, fs.readdirSync(data).find(f => f.startsWith('before-move-'))); assert.equal(fs.readdirSync(path.join(aside, 'models')).length, 2); assert.equal(settleIn(data), false);
+  const aside = path.join(data, fs.readdirSync(data).find(f => f.startsWith('before-move-'))); assert.equal(fs.readdirSync(path.join(aside, 'models')).length, 7); assert.equal(settleIn(data), false);
   const copy = await call('GET', '/api/move'); assert.equal(copy.status, 200); assert.equal(copy.buf.subarray(0, 2).toString(), 'PK');
 
   // Removed here, it stops there and says why.

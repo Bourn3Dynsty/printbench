@@ -151,6 +151,7 @@ function drawHead(p) {
   // The text changes every minute while printing. Buttons are left alone then, so nobody loses their place.
   if (key !== headKey) {
     headKey = key;
+    document.body.dataset.page = tab === 'printer' ? 'printers' : tab; // each part of the app has its own accent color
     baseTitle = `${title} · Print Bench`;
     const all = app.data.printers, at = p ? all.findIndex(x => x.id === p.id) : 0, hop = (pic, word, by) => { const to = all[(at + by + all.length) % all.length]; return iconButton(pic, `${word}: ${to.name}`, () => app.go(`printer/${to.id}`), { small: true, cls: 'bare' }); };
     $('#title').replaceChildren(...[(p || pr) && iconButton('back', p ? 'Back to printers' : 'Back to projects', () => app.go(p ? 'printers' : 'projects'), { small: true }), p && all.length > 1 && [hop('left', 'Previous printer', -1), hop('right', 'Next printer', 1)], h('div', { class: 'grow' }, h('div', { class: 'row' }, !p && !pr && h('span', { class: 'ticon', 'aria-hidden': 'true' }, icon(tab)), h('h1', null, title), p && app.me.admin && iconButton('edit', `Rename ${p.name}`, () => renameDialog(p), { small: true })), h('p', { class: 'dim', id: 'sub' }))].flat().filter(Boolean));

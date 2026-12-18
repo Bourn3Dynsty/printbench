@@ -456,6 +456,10 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
       }
       if (is('POST', 'desktops')) {
         onlyHere();
+        if (b.do === 'folders') { // choosing happens in a window on that PC, so this can take a while
+          if (!['desktop', 'pick', 'remove', 'all'].includes(b.op)) throw new UserError('Choose what to change.');
+          await manager.tellDesktop(id, { do: 'folders', op: b.op, on: !!b.on, path: String(b.path || '').slice(0, 400) }, b.op === 'pick' ? 180000 : 15000); return ok();
+        }
         if (!['downloads', 'autostart', 'alerts', 'backups'].includes(b.do)) throw new UserError('Choose what to change.');
         await manager.tellDesktop(id, { do: b.do, on: !!b.on, ...(b.do === 'downloads' && { move: typeof b.move === 'boolean' ? b.move : undefined, all: b.all === true }) }); return ok();
       }
@@ -503,7 +507,7 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
       if (is('POST', 'stock', 'move')) { manager.moveStock(id, b.by); return ok(); }
       if (at('POST', '/api/hunts')) { manager.addHunt(b); return ok(); }
       if (is('POST', 'hunts')) { manager.editHunt(id, b); return ok(); }
-      if (at('POST', '/api/ai/key')) { onlyHere(); manager.scout.setKey(b.key); return ok(); }
+      if (at('POST', '/api/ai/key')) { onlyHere(); manager.scout.setKey(b.key); if (b.key) setTimeout(() => manager.scout.lookIfDue(() => manager.scoutTargets()), 6000).unref(); return ok(); } // the first look starts right away
       if (at('POST', '/api/ai/tips')) { onlyHere(); manager.scout.setTips(b.on); return ok(); }
       if (at('POST', '/api/ideas')) return json(res, 200, await manager.suggestPrints(session?.person || '', { wish: b.wish, colors: Array.isArray(b.colors) ? b.colors.slice(0, 40).map(String) : [] }, makerworld));
       if (at('POST', '/api/ideas/forget')) { manager.forgetSearches(session?.person || ''); return ok(); }
@@ -511,9 +515,9 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
       if (is('POST', 'printers', 'rename')) { onlyHere(); manager.renamePrinter(id, b.name); return ok(); }
       if (is('POST', 'printers', 'errorhelp')) return json(res, 200, await manager.helpWithError(id, b.error, { again: !!b.again, question: b.question }));
       if (is('POST', 'jobs', 'advice')) return json(res, 200, await manager.advise(id, { question: b.question }));
-      if (at('POST', '/api/ai/daily')) { onlyHere(); manager.scout.setDaily(b.on); return ok(); }
+      if (at('POST', '/api/ai/daily')) { onlyHere(); manager.scout.setDaily(b.on, b.every, b.cap); return ok(); }
       if (at('POST', '/api/ai/brands')) { onlyHere(); manager.scout.setBrands(b.brands); return ok(); }
-      if (at('POST', '/api/ai/look')) { manager.scout.look(manager.dealTargets()).catch(e => console.error(`Amazon prices: ${e.message}`)); return ok(); }
+      if (at('POST', '/api/ai/look')) { manager.scout.look(manager.scoutTargets()).catch(e => console.error(`Filament deals: ${e.message}`)); return ok(); }
       if (at('POST', '/api/goods/refresh')) { manager.catalog.again(); return ok(); }
       if (at('POST', '/api/goods/watch')) { manager.catalog.watch(b.shop, b.sku, b.on !== false); return ok(); }
       if (at('POST', '/api/bambu/signin')) { onlyHere(); return json(res, 200, await cloud.signIn(b)); }

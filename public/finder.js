@@ -19,7 +19,7 @@ function arrivals() {
   if (app.me.web && app.me.admin) {
     const ready = app.data.desktops.filter(x => x.online), any = app.data.desktops.length > 0;
     return h('section', { class: 'panel' }, h('h2', null, 'Getting them into Print Bench'), ready.map(downloadSwitch),
-      ready.length ? h('p', { class: 'dim small' }, 'It copies what arrives in the Downloads folder of that PC from the moment you turn it on. Turn on moving to take them out of Downloads too, into Print Bench\\From Downloads.')
+      ready.length ? h('p', { class: 'dim small' }, 'It copies what arrives in the Downloads folder of that PC from the moment you turn it on. Turn on moving to take them out of Downloads too, into Print Bench\\From Downloads. To add models from your Desktop or other folders too, open ', h('a', { href: '#setup' }, 'Settings'), ', Your desktop.')
         : h('p', { class: 'dim' }, any ? "Your desktop isn't connected. Start Print Bench Desktop there, or choose Add files here." : 'Connect the PC where you slice, and models you download there can come in by themselves. Or choose Add files here.'),
       !any && h('div', null, h('button', { class: 'primary', onclick: () => connectDesktop() }, 'Connect a desktop')));
   }

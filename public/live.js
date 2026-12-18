@@ -73,12 +73,12 @@ export function keptView(p, place) {
   return v.el;
 }
 
-// Which cameras are open is remembered on this device.
-const openCams = new Set(JSON.parse(localStorage.getItem('cams') || '[]'));
-export const camOpen = p => openCams.has(p.id);
+// Every camera shows until you hide it. Which ones are hidden is remembered on this device.
+const hidden = new Set(JSON.parse(localStorage.getItem('camsoff') || '[]'));
+export const camOpen = p => !hidden.has(p.id);
 export function toggleCam(p) {
-  if (openCams.has(p.id)) { openCams.delete(p.id); views.delete(p.id); } else openCams.add(p.id);
-  localStorage.setItem('cams', JSON.stringify([...openCams]));
+  if (hidden.has(p.id)) hidden.delete(p.id); else { hidden.add(p.id); views.delete(p.id); }
+  localStorage.setItem('camsoff', JSON.stringify([...hidden]));
 }
 /** Drops views from a tab that is no longer showing, so they start fresh when it opens again. */
 export const forgetViews = () => views.clear();

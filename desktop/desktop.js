@@ -1,6 +1,6 @@
 // Print Bench Desktop: runs on the PC where you slice, while Print Bench itself runs on a server.
 // It opens models in your slicer when you ask for it in Print Bench, sends what you save in one folder, and, if you
-// turn it on, copies the models you download. It calls the server and opens no port of its own.
+// turn it on, copies the models you download or put in folders you choose. It calls the server and opens no port of its own.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,6 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Launcher } from '../lib/launch.js';
 import { inbox } from '../lib/inbox.js';
 import { downloads, downloadsFolder } from '../lib/downloads.js';
+import { watched, desktopFolder, pickFolder } from '../lib/watched.js';
 import { SHAPES } from '../lib/shapes.js';
 import { Autostart } from '../lib/startup.js';
 import { Slicer } from '../lib/slice.js';
@@ -24,8 +25,8 @@ const readJson = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } c
 const later = () => Object.assign(new Error('Print Bench is not reachable.'), { again: true });
 
 export class Desktop {
-  constructor({ home = path.join(os.homedir(), '.print-bench'), folder = path.join(os.homedir(), 'Print Bench'), downloadsDir, app = APP, launcher = new Launcher(), slicer, autostart = new Autostart(path.join(app, '..'), undefined, { name: 'Print Bench Desktop.cmd', run: 'Print Bench Desktop.cmd' }), say = console.log, waitMs = 5000, service = false } = {}) {
-    Object.assign(this, { service, slicer: slicer || new Slicer({ launcher }), home, app, launcher, autostart, say, waitMs, downloadsDir, sendDir: folder, dir: path.join(home, 'work'), file: path.join(home, 'desktop.json') });
+  constructor({ home = path.join(os.homedir(), '.print-bench'), folder = path.join(os.homedir(), 'Print Bench'), downloadsDir, desktopDir, pick = pickFolder, app = APP, launcher = new Launcher(), slicer, autostart = new Autostart(path.join(app, '..'), undefined, { name: 'Print Bench Desktop.cmd', run: 'Print Bench Desktop.cmd' }), say = console.log, waitMs = 5000, service = false } = {}) {
+    Object.assign(this, { service, slicer: slicer || new Slicer({ launcher }), home, app, launcher, autostart, say, waitMs, downloadsDir, desktopDir, pick, sendDir: folder, dir: path.join(home, 'work'), file: path.join(home, 'desktop.json') });
     fs.rmSync(this.dir, { recursive: true, force: true }); // half-finished copies from last time
     fs.mkdirSync(path.join(this.dir, 'files'), { recursive: true });
     this.version = (() => { try { return fs.readFileSync(path.join(app, 'version.txt'), 'utf8').trim(); } catch { return ''; } })();
@@ -51,7 +52,7 @@ export class Desktop {
     this.say(`Sent ${query.name}`);
   }
   async state() {
-    return JSON.stringify({ service: this.service, slicers: (await this.launcher.list()).map(s => s.id), slices: await this.slicer.models().catch(() => []), downloads: !!this.dl().since, move: !!this.dl().move, alerts: this.config.alerts !== false, backups: this.config.backups !== false, kept: this.newestKept() || '', folder: this.sendDir, bad: this.inboxView().bad, version: this.version, autostart: this.autostart.file ? this.autostart.on : null });
+    return JSON.stringify({ service: this.service, slicers: (await this.launcher.list()).map(s => s.id), slices: await this.slicer.models().catch(() => []), downloads: !!this.dl().since, move: !!this.dl().move, alerts: this.config.alerts !== false, backups: this.config.backups !== false, kept: this.newestKept() || '', folder: this.sendDir, folders: this.foldersView(), bad: this.inboxView().bad, version: this.version, autostart: this.autostart.file ? this.autostart.on : null });
   }
   changed() { if (this.online) this.state().then(s => this.call('/desktop/state', s)).catch(() => {}); }
 
@@ -79,6 +80,7 @@ export class Desktop {
   async act(m) {
     if (this.service && !['slice', 'choices'].includes(m.do)) throw new UserError('The slicer on the server only slices.');
     if (m.do === 'downloads') return this.watchDownloads(!!m.on, Date.now(), { move: m.move, all: m.all === true });
+    if (m.do === 'folders') { await this.changeFolders(m); await this.call('/desktop/state', await this.state()).catch(() => {}); return; }
     if (m.do === 'autostart') { this.autostart.turn(!!m.on); return this.changed(); }
     if (m.do === 'alerts' || m.do === 'backups') { this.config[m.do] = !!m.on; this.save(); if (m.do === 'backups' && m.on) this.nextBackup = 0; return this.changed(); }
     if (m.do === 'choices') return this.slicer.choices(m.model, m.nozzle);
@@ -106,7 +108,7 @@ export class Desktop {
   // ---- files going to the server
   dl() { return this.dlState ??= { since: 0, done: [], ...this.config.downloads }; }
   saveDl() { this.config.downloads = this.dl(); this.save(); }
-  async bringIn(tmp, name, folder, site) { await this.send(tmp, { name, folder, site, from: 'download' }); }
+  async bringIn(tmp, name, folder, site, from = 'download') { await this.send(tmp, { name, folder, site, from }); }
   async takeSliced(tmp, name, folder) { await this.send(tmp, { name, folder, from: 'folder' }); }
   skips(folder) { return folder === 'Sent' || folder === 'From Downloads' || folder === 'Backups'; }
   /** What was sent is kept, out of the way. */
@@ -118,7 +120,7 @@ export class Desktop {
   }
   async sweep(now) {
     if (!this.online || this.service) return;
-    for (const f of ['sweepInbox', 'sweepDownloads', 'keepBackup']) await this[f](now).catch(e => { if (!e.again) this.say(e.message); });
+    for (const f of ['sweepInbox', 'sweepDownloads', 'sweepFolders', 'keepBackup']) await this[f](now).catch(e => { if (!e.again) this.say(e.message); });
   }
 
   // ---- a copy of the server's data on this PC, in case the server's disk fails
@@ -169,12 +171,12 @@ export class Desktop {
   }
   close() { this.closed = true; clearInterval(this.clock); this.stop?.abort(); }
 }
-Object.assign(Desktop.prototype, Object.fromEntries(Object.entries({ ...inbox, ...downloads }).filter(([k]) => !Object.hasOwn(Desktop.prototype, k))));
+Object.assign(Desktop.prototype, Object.fromEntries(Object.entries({ ...inbox, ...downloads, ...watched }).filter(([k]) => !Object.hasOwn(Desktop.prototype, k))));
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const only = net.createServer(), pipe = process.platform === 'win32' ? `\\\\.\\pipe\\print-bench-desktop-${createHash('sha256').update(os.homedir().toLowerCase()).digest('hex').slice(0, 16)}` : null;
   if (pipe) await new Promise(ok => { only.on('error', () => { console.log('Print Bench Desktop is already running.'); process.exit(2); }); only.listen(pipe, ok); });
-  const d = new Desktop({ downloadsDir: await downloadsFolder() });
+  const d = new Desktop({ downloadsDir: await downloadsFolder(), desktopDir: await desktopFolder() });
   if (!d.config.url) { console.log('This copy is not connected yet. In Print Bench, open Settings and choose Connect a desktop.'); process.exit(2); }
   console.log(`Print Bench Desktop\nAnything you save in ${d.sendDir} is sent to Print Bench.\nKeep this window open, or minimize it.\n`);
   process.exit(await d.run());

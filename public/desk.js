@@ -22,6 +22,19 @@ export function downloadControls(label, on, move, send) {
 }
 export const downloadSwitch = d => downloadControls(app.data.desktops.length > 1 ? `Add my downloads from ${d.name} by itself` : 'Add my downloads by itself', d.downloads, d.move, b => api('POST', `/api/desktops/${d.id}`, { do: 'downloads', ...b }));
 
+/** Folders on that PC whose models come in by themselves: the Desktop with a switch, others chosen in a window there. */
+function folderControls(d, reload) {
+  if (!d.folders) return h('p', { class: 'note' }, 'To add models from your Desktop or other folders by itself, this PC needs the newer Print Bench Desktop below.');
+  const tell = b => api('POST', `/api/desktops/${d.id}`, { do: 'folders', ...b }), mine = d.folders.find(f => f.desktop), others = d.folders.filter(f => !f.desktop);
+  const go = (b, said) => async e => { const t = e.currentTarget; t.disabled = true; try { await tell(b); if (said) toast(said); reload(); } catch (x) { toast(x.message); t.disabled = false; } };
+  const all = f => h('button', { class: 'small', onclick: go({ op: 'all', path: f.path }, 'Adding the models already there.') }, 'Also add what is there already');
+  return h('div', { class: 'stack' },
+    flip('Add models from my Desktop by itself', 'New STL, 3MF, STEP, OBJ, G-code and zip files on the Windows Desktop of that PC, and in folders on it. Your files stay where they are.', !!mine, async on => { await tell({ op: 'desktop', on }); reload(); }),
+    mine && h('div', null, all(mine)),
+    others.length > 0 && h('ul', { class: 'queue' }, others.map(f => h('li', { class: 'row between wrap' }, h('div', { class: 'grow' }, h('code', null, f.path), !f.here && h('p', { class: 'dim small' }, "Can't be reached right now")), all(f), h('button', { class: 'small', 'aria-label': `Stop watching ${f.path}`, onclick: go({ op: 'remove', path: f.path }, 'No longer watched. What was added stays.') }, 'Remove')))),
+    h('div', { class: 'row wrap' }, h('button', { class: 'small', onclick: e => { toast('Choose the folder in the window on that PC.'); return go({ op: 'pick' })(e); } }, 'Watch another folder'), h('span', { class: 'dim small' }, 'A window to choose it opens on that PC.')));
+}
+
 export function connectDesktop(done = () => {}) {
   const known = new Set(app.data.desktops.map(d => d.id));
   let made = false;
@@ -51,7 +64,7 @@ export async function desktopCard(reload) {
   const server = d => h('li', { class: 'row between' }, h('div', { class: 'grow' }, h('p', null, d.name), h('p', { class: 'dim small' }, d.online ? `Connected. It can slice for: ${d.slices.map(m => app.data.models[m].name).join(', ') || 'no printer yet'}` : `Not running. ${when(d.seen)}`)), h('button', { class: 'danger', 'aria-label': `Remove ${d.name}`, onclick: () => ask(`Remove ${d.name}?`, 'It comes back when the server restarts, for as long as its container is set up.', 'Remove', async () => { await api('DELETE', `/api/keys/${d.id}`); reload(); }) }, 'Remove'));
   const one = d => d.service ? server(d) : h('li', { class: 'stack' }, h('div', { class: 'row between' }, h('div', { class: 'grow' }, h('p', { class: 'clip' }, d.name), h('p', { class: 'dim small' }, d.online ? `Connected${d.slicers.length ? `, with ${d.slicers.map(s => s.name).join(', ')}` : '. No slicer was found there.'}` : `Not connected. ${when(d.seen)}`)),
     h('button', { class: 'danger', 'aria-label': `Remove ${d.name}`, onclick: () => ask(`Remove ${d.name}?`, 'It can no longer connect. Files it sent stay here.', 'Remove', async () => { await api('DELETE', `/api/keys/${d.id}`); reload(); }) }, 'Remove')),
-  d.online && [d.folder && h('p', { class: 'dim small' }, 'Sliced files and models saved in this folder are sent here: ', h('code', null, d.folder)), downloadSwitch(d),
+  d.online && [d.folder && h('p', { class: 'dim small' }, 'Sliced files and models saved in this folder are sent here: ', h('code', null, d.folder)), downloadSwitch(d), folderControls(d, reload),
     flip('Show alerts on this PC', 'A notification on that PC when a print finishes or fails, or something needs you', d.alerts, on => api('POST', `/api/desktops/${d.id}`, { do: 'alerts', on })),
     flip('Keep a copy of the data on this PC', d.backups && d.kept ? `Newest copy from ${d.kept}, in the Backups folder there. The last 14 are kept.` : 'The server\'s daily backup (printers, files list, history, spools), in a folder named Backups there, in case the server\'s disk fails. It holds your printers\' access codes.', d.backups, on => api('POST', `/api/desktops/${d.id}`, { do: 'backups', on })),
     d.autostart !== null && flip('Start with Windows', 'So it is there whenever you sign in to that PC', d.autostart, on => api('POST', `/api/desktops/${d.id}`, { do: 'autostart', on })),

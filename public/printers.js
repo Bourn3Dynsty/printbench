@@ -17,7 +17,7 @@ const jobsOf = p => app.data.jobs.filter(j => j.printer_id === p.id);
 function slotTile(x) {
   const left = x.remain !== null && x.remain !== undefined && x.remain >= 0 ? x.remain : null, low = left !== null && left <= 15;
   return h('li', { class: `slottile${x.loaded ? ' on' : ''}${x.type ? '' : ' empty'}`, title: [x.label, x.name || x.type || 'Empty', left !== null && `${left}% left`, x.loaded && 'feeding now'].filter(Boolean).join(', ') },
-    h('span', { class: 'sw', color: x.color || null }, h('span', null, x.label.replace(/^(Head|Tool|Slot|AMS)\s*/i, ''))),
+    h('span', { class: 'sw', color: x.color || null }, h('span', null, x.label.replace(/^(Head|Tool|Slot|AMS|HT|External)\s*(?=.)/i, '').replace(/^(left|right)$/, t => t[0].toUpperCase() + t.slice(1)).replace(/^External$/, 'Ext'))),
     h('b', { class: 'clip' }, x.type || 'Empty'),
     h('span', { class: `left${low ? ' low' : ''}${left === null ? ' unknown' : ''}`, 'aria-hidden': 'true' }, h('i', { style: `width:${left ?? 0}%` })),
     h('span', { class: 'sr' }, `${x.label}: ${x.type || 'empty'}${left !== null ? `, ${left}% left` : ''}${x.loaded ? ', feeding now' : ''}`));
@@ -25,7 +25,7 @@ function slotTile(x) {
 /** The slots grouped the way they sit: each AMS, the heads, the outside spool. */
 function slotGroups(slots) {
   const groups = new Map();
-  for (const x of slots) { const m = /^([A-Z])\d$/.exec(x.label), key = m ? `AMS ${m[1]}` : /^(Head|Tool)/i.test(x.label) ? 'Tool heads' : /^External|^Ext/i.test(x.label) ? 'Outside spool' : 'Slots'; if (!groups.has(key)) groups.set(key, []); groups.get(key).push(x); }
+  for (const x of slots) { const m = /^([A-Z])\d$/.exec(x.label), key = m ? `AMS ${m[1]}` : /^(Head|Tool)/i.test(x.label) ? 'Tool heads' : /^External|^Ext/i.test(x.label) ? 'Outside spool' : /^HT /.test(x.label) ? 'AMS HT' : /^AMS/.test(x.label) ? 'AMS' : 'Slots'; if (!groups.has(key)) groups.set(key, []); groups.get(key).push(x); }
   return [...groups].map(([name, list]) => h('div', { class: 'slotgroup' }, groups.size > 1 && h('p', { class: 'gname' }, name), h('ul', { class: 'slottiles', 'aria-label': name }, list.map(slotTile))));
 }
 const label = (text, ...extra) => h('p', { class: 'blabel' }, h('span', null, text), ...extra);
@@ -56,8 +56,8 @@ function controls(p) {
     iconButton('cameras', camOpen(p) ? 'Hide camera' : 'Show camera', () => { toggleCam(p); app.render(true); }, { small: true, 'aria-pressed': camOpen(p) ? 'true' : 'false' }),
     runs() && free && h('button', { class: 'small', onclick: () => heatDialog([p]) }, icon('nozzle'), 'Heat'),
     runs() && free && h('button', { class: 'small', onclick: () => homeDialog([p]) }, 'Home'),
+    runs() && s.state === 'printing' && iconButton('time', 'Print speed', () => speedDialog([p]), { small: true }),
     h('span', { class: 'grow' }),
-    runs() && s.state === 'printing' && h('button', { class: 'small', onclick: () => speedDialog([p]) }, icon('time'), 'Speed'),
     runs() && s.state === 'printing' && h('button', { class: 'small', onclick: control(p, 'pause') }, icon('pause'), 'Pause'),
     runs() && s.state === 'paused' && h('button', { class: 'small go', onclick: control(p, 'resume') }, icon('play'), 'Resume'),
     runs() && on && h('button', { class: 'small danger', onclick: () => ask('Stop this print?', `${name(app.data.jobs.find(x => x.printer_id === p.id && x.status === 'printing'))} on ${p.name} can't be resumed after you stop it.`, 'Stop print', control(p, 'stop')) }, icon('stop'), 'Stop'));
