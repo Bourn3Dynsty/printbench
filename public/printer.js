@@ -1,5 +1,5 @@
 // The page for one printer, with everything that can be controlled from here.
-import { h, act, open, ask, field, select, toast, api } from './ui.js';
+import { h, act, open, show, dialog, ask, field, select, toast, api } from './ui.js';
 import { app, heldText, ACTIVE, STATE, isFree, lookOf, doingOf, since, time, icon, iconButton, control, send, choices, grams, stateOf } from './common.js';
 import { keptView } from './live.js';
 import { taskList, outDialog, holdDialog } from './care.js';
@@ -75,6 +75,15 @@ function slotDialog(p, x) {
     h('div', { class: 'pair' }, field('Material', select('type', setSlot.map(t => [t, t]), setSlot.includes(x.type) ? x.type : 'PLA')), field('Color', h('input', { name: 'color', type: 'color', value: (x.color || '#808080').toLowerCase() })))],
   'Save', d => send(p, 'slot', { id: x.id, type: d.get('type'), color: d.get('color') }));
 }
+/** The flow dynamics calibrations kept in the printer, for comparing. They are measured and changed on the printer or in Bambu Studio. */
+function caliDialog(p) {
+  const box = h('div', { class: 'stack' }, h('p', { class: 'dim', role: 'status' }, 'Asking the printer…'));
+  show(`Flow calibrations on ${p.name}`, box, h('button', { onclick: () => dialog.close() }, 'Close'));
+  api('GET', `/api/printers/${p.id}/calibrations`).then(({ said, rows }) => box.replaceChildren(...(rows.length ? [h('p', { class: 'dim small' }, 'A higher K pushes more against the lag of the filament. Corners that bulge need a higher K, corners with gaps a lower one.'),
+    h('div', { class: 'tablewrap' }, h('table', null, h('thead', null, h('tr', null, ['Filament', 'Nozzle', 'K', 'Used by'].map((t, i) => h('th', { class: i === 2 ? 'num' : null }, t)))), h('tbody', null, rows.map(r => h('tr', null, h('td', null, r.name || r.code || 'No name'), h('td', null, [`${r.size} mm`, r.nozzle !== null && p.status.nozzles?.length === 2 && (r.nozzle ? 'left' : 'right')].filter(Boolean).join(', ')), h('td', { class: 'num' }, r.k.toFixed(3)), h('td', null, r.slots.join(', ') || '–')))))),
+    h('p', { class: 'dim small' }, 'Measure or change them on the printer\'s screen or in Bambu Studio, under Calibration.')]
+    : [h('p', null, said ? 'The printer keeps no calibrations of its own yet. Measure one on its screen or in Bambu Studio, under Calibration.' : 'The printer did not answer. It may be busy: try again in a moment.')])), e => box.replaceChildren(h('p', { class: 'error' }, e.message)));
+}
 const DRY = { PLA: 45, TPU: 45, PETG: 65, PVA: 65, ABS: 65, ASA: 65, PC: 65, PA: 65 };
 function dryDialog(p, d) {
   open(`Dry filament in ${d.name}`, [h('p', null, 'Pull the filament ends out of the inlets first. Warm filament gets soft and can jam there.'),
@@ -95,6 +104,7 @@ function filamentPanel(p) {
       h('div', null, h('p', { class: 'small' }, h('b', null, x.label)), h('p', { class: 'small' }, x.type || h('span', { class: 'dim' }, x.unknown ? 'Not reported' : 'Empty')), x.loaded ? h('span', { class: 'tag' }, 'In the nozzle') : x.used && h('span', { class: 'tag' }, 'This print'),
         h('p', { class: 'dim small' }, [sp ? `${sp.name}, ${grams(Math.max(0, sp.remaining - (sp.using || 0)))} left${sp.using > 0 ? ` (${grams(sp.using)} used in this print so far)` : ''}` : x.name, x.remain !== null && !sp && `${x.remain}% left`].filter(Boolean).join(', '))),
       h('div', { class: 'row' }, s.setSlot?.length > 0 && !x.tagged && iconButton('edit', `Say what is in ${x.label}`, () => slotDialog(p, x), { small: true, disabled: !s.online || ACTIVE.includes(s.state) }),
+      s.canRetag && x.id < 254 && (x.type || x.unknown) && !x.loaded && iconButton('label', `Read the tag in ${x.label} again`, () => ask(`Read the tag in ${x.label} again?`, 'The AMS turns the spool to find its Bambu Lab tag. It takes about half a minute.', 'Read it', () => send(p, 'retag', x.id)), { small: true, disabled: !idle }),
       s.canLoad && x.id < 254 && !x.loaded && h('button', { 'aria-label': `Load ${x.label}`, disabled: !idle || (!x.type && !x.unknown), onclick: () => warm(`Load ${x.type || 'filament'} from ${x.label}?`, 'Load', 'load', x.id) }, 'Load'),
       s.canUnload && (x.loaded || p.model === 'u1') && h('button', { 'aria-label': `Unload ${x.label}`, disabled: !idle || (!x.type && !x.unknown), onclick: () => warm(`Unload ${x.label}?`, 'Unload', 'unload', x.id) }, 'Unload')));
   };
@@ -102,6 +112,7 @@ function filamentPanel(p) {
   tuck.length > 0 && h('details', { class: 'tuck', open: tuckOpen, ontoggle: e => { tuckOpen = e.currentTarget.open; } }, h('summary', null, `${tuck.length} empty external spools`), h('ul', { class: 'spools slotgrid' }, tuck.map(item))),
   s.dryers?.length > 0 && dryRows(p, idle),
   s.humidity?.length > 0 && h('p', { class: 'dim small' }, `Humidity inside: ${s.humidity.map(v => `${v}%`).join(', ')}`),
+  app.data.models[p.model].bambu && h('div', null, h('button', { class: 'link small', onclick: () => caliDialog(p) }, 'Flow calibrations (K values)')),
   !s.canLoad && h('p', { class: 'dim small' }, !app.data.models[p.model].nozzles ? 'This printer has no automatic feeder connected, so load filament at the printer.' : "Load and unload on this model's own screen, where you choose the nozzle."));
 }
 

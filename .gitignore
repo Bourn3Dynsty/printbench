@@ -10,3 +10,8 @@ inbox/*
 !inbox/README.txt
 # This PC's own settings for the coding tools
 .claude/
+# The key that signs the Android app
+*.p12
+*.jks
+*.keystore
+android-key*

@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The sign-in stays on this phone: nothing is copied to a cloud or to another phone. -->
+<data-extraction-rules><cloud-backup><exclude domain="root"/><exclude domain="sharedpref"/></cloud-backup><device-transfer><exclude domain="root"/><exclude domain="sharedpref"/></device-transfer></data-extraction-rules>

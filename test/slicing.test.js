@@ -129,3 +129,19 @@ test('files that are on a printer already', async () => {
   assert.equal(m.file((await call('POST', `${x}/fetch`, { name: 'cache/Newer.gcode.3mf' })).body.id).name, 'Newer.gcode.3mf'); assert.equal((await call('POST', `${x}/drop`, { name: 'Old print.gcode.3mf' })).status, 200); assert.ok(!fs.existsSync(tmp('sd/Old print.gcode.3mf')));
   assert.equal((await call('POST', `${at}/drop`, { name: 'Gifts/Key ring.gcode' })).status, 200); assert.equal(u1.uploads['Gifts/Key ring.gcode'], undefined);
 });
+
+test('your own profiles and recipes: only settings get in, and they reach the slicer', async () => {
+  const raw = (name, body) => fetch(`${base}/api/profiles?name=${encodeURIComponent(name)}`, { method: 'POST', headers: { 'X-Print-Bench': '1' }, body }).then(async r => ({ status: r.status, body: await r.json() }));
+  await zip(tmp('mine.zip'), { 'a/q.json': JSON.stringify({ type: 'process', name: 'Strong', inherits: '0.20mm Standard @BBL X1C', wall_loops: '6', sparse_infill_density: '40%', post_process: ['evil.exe'] }), 'a/f.json': JSON.stringify({ type: 'filament', name: 'My PLA', inherits: 'Bambu PLA Basic @BBL X1C', nozzle_temperature: ['231'], filament_start_gcode: ['M104 S999'] }), 'a/m.json': JSON.stringify({ type: 'machine', name: 'P' }) });
+  const got = await raw('mine.zip', fs.readFileSync(tmp('mine.zip'))); assert.equal(got.status, 200, got.body.error); assert.deepEqual([got.body.added.sort(), got.body.printers], [['My PLA', 'Strong'], 1]);
+  assert.equal((await raw('x.exe', 'x')).status, 400); assert.equal((await raw('x.json', '[]')).status, 400); assert.ok(!JSON.stringify(m.ownList()).match(/evil|S999/));
+  const c = (await call('GET', '/api/slice?model=x1c')).body.own, q = c.qualities[0], f = c.filaments[0]; assert.deepEqual([q.label, q.set.walls, q.set.infill, f.label, f.type], ['Strong', 6, 40, 'My PLA', 'PLA']);
+  fs.writeFileSync(tmp('in'), hookStl()); const id = await m.addShape(tmp('in'), 'Own hook.stl', ''), mine = { ...want({ walls: 6, infill: 40 }), quality: q.name, filaments: [{ name: f.name, color: '#1F6FEB' }] };
+  const done = async n => { const job = () => m.snapshot().slices.find(s => s.id === n); await until(() => job().state !== 'busy', 'the slicing'); assert.equal(job().error, ''); return job(); };
+  await done((await call('POST', `/api/shapes/${id}/slice`, { ...mine, own: { wall_loops: '99' }, printerId: X1 })).body.id);
+  assert.equal(seen().process.wall_loops, '6'); assert.deepEqual([].concat(seen().filaments[0].nozzle_temperature), ['231']); assert.ok(!JSON.stringify(seen()).match(/evil|S999/));
+  assert.equal((await call('POST', '/api/recipes', { name: 'Strong part', printerId: X1, then: 'queue', prints: 2, set: mine })).status, 200); const r = m.snapshot().recipes[0]; assert.deepEqual([r.name, r.set.quality, r.prints], ['Strong part', q.name, 2]);
+  const before = m.snapshot().jobs.filter(j => j.printer_id === X1).length, ran = await call('POST', `/api/shapes/${id}/recipe`, { recipe: r.id }); assert.equal(ran.status, 200, ran.body.error); assert.equal((await done(ran.body.id)).recipe, 'Strong part');
+  await until(() => m.snapshot().jobs.filter(j => j.printer_id === X1).length > before, 'the queue');
+  assert.equal((await call('DELETE', `/api/profiles/${q.name.slice(4)}`)).status, 200); assert.match((await call('POST', `/api/shapes/${id}/recipe`, { recipe: r.id })).body.error, /no longer there/); assert.equal((await call('DELETE', `/api/recipes/${r.id}`)).status, 200); assert.equal(m.snapshot().recipes.length, 0);
+});

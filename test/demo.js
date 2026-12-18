@@ -8,7 +8,7 @@ import { Manager } from '../lib/manager.js';
 import { createApp } from '../server.js';
 import { Slicer } from '../lib/slice.js';
 import { Launcher } from '../lib/launch.js';
-import { hookStl } from './shape.js';
+import { hookStl, planter3mf } from './shape.js';
 import { Tailscale, Autostart } from '../lib/access.js';
 import { videoClip, jpegs } from './camsim.js';
 import { bambuSim, u1Sim, make3mf, makeGcode, paths, FRAMES } from './sims.js';
@@ -131,7 +131,7 @@ m.queueProject(gift);
 // Models to slice, and programs and people that may connect.
 for (const [name, folder, note] of [['Wall hook.stl', 'Home', 'PETG, 4 walls'], ['Planter, nine color.3mf', 'Garden', ''], ['Gearbox housing.step', 'Workshop', 'ABS, dry it first']]) {
   const t = path.join(dir, 'model');
-  if (name.endsWith('.3mf')) await make3mf(t, { sliced: false, thumb: picture([124, 179, 66]) }); else fs.writeFileSync(t, name.endsWith('.stl') ? hookStl() : 'ISO-10303-21;\n'.repeat(4000));
+  if (name.endsWith('.3mf')) await make3mf(t, { sliced: false, thumb: null, shape: planter3mf() }); else fs.writeFileSync(t, name.endsWith('.stl') ? hookStl() : 'ISO-10303-21;\n'.repeat(4000));
   await m.addAny(t, name, folder); if (note) m.editShape(m.shapeList()[0].id, { folder, note });
 }
 m.addKey({ name: 'OrcaSlicer on the workshop PC', kind: 'slicer' }); m.addKey({ name: 'PrusaSlicer', kind: 'slicer', printerId: ids.u1 }); m.addKey({ name: 'Home Assistant', kind: 'read' });

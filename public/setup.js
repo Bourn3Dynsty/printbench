@@ -2,12 +2,14 @@
 import { $, h, api, act, open, field, select, toast, hooks } from './ui.js';
 import { app, choices, stateOf, iconButton, theme } from './common.js';
 import { programsCard, peopleCard, ownPasswordCard } from './programs.js';
+import { twoStepCard, daysCard } from './safe.js';
+import { profilesCard } from './recipes.js';
 import { friendsCard } from './friendlinks.js';
 import { accountCard } from './bambu.js';
 import { homeCard } from './smarthome.js';
 import { desktopCard, moveCard } from './desk.js';
 import { menuDialog, logDialog } from './shop.js';
-import { subscription, alertCard, appCard } from './phone.js';
+import { subscription, alertCard, appCard, appsCard } from './phone.js';
 import { printerDialog, checkPrinter, addPrinter } from './jobs.js';
 
 const card = (title, ...kids) => h('section', { class: 'panel', 'aria-label': title }, h('h2', null, title), kids);
@@ -15,15 +17,19 @@ const then = (fn, anyone) => act(async () => { await fn(); await loadSetup(); },
 const out = (href, text) => h('a', { href, target: '_blank', rel: 'noopener noreferrer' }, text);
 
 export async function loadSetup() {
-  let st, sub = null, hooks2 = null, programs = null, people = null, desk = null, bambu = null, home = null;
+  let st, sub = null, hooks2 = null, programs = null, people = null, desk = null, bambu = null, home = null, second = null, days = null, own = null, apps = {};
   try {
     sub = await subscription().catch(() => null);
     st = await api('GET', `/api/setup${sub ? `?endpoint=${encodeURIComponent(sub.endpoint)}` : ''}`);
+    apps = await api('GET', '/api/apps');
+    if (app.me.admin || app.me.person) second = await twoStepCard(loadSetup);
+    if (['owner', 'operator'].includes(app.me.role)) own = await profilesCard(loadSetup);
+    if (app.me.admin) days = await daysCard();
     if (app.me.admin) [{ hooks: hooks2 }, programs, people, desk, bambu, home] = await Promise.all([api('GET', '/api/hooks'), programsCard(loadSetup), peopleCard(loadSetup), app.me.web && desktopCard(loadSetup), accountCard(loadSetup), homeCard(loadSetup)]);
   } catch (e) { $('.setup')?.replaceChildren(h('p', { class: 'error' }, e.message)); return; }
-  $('.setup')?.replaceChildren(...[app.me.admin && printersCard(), app.me.admin && friendsCard(loadSetup), bambu, desk, programs, app.me.person && ownPasswordCard(() => hooks.signedOut()), lookCard(), app.me.admin && printingCard(), app.me.admin && presetCard(), app.me.admin && costCard(),
+  $('.setup')?.replaceChildren(...[app.me.admin && printersCard(), app.me.admin && friendsCard(loadSetup), bambu, desk, programs, app.me.person && ownPasswordCard(() => hooks.signedOut()), second, own, appsCard(apps, loadSetup), lookCard(), app.me.admin && printingCard(), app.me.admin && presetCard(), app.me.admin && costCard(),
     ...(st.web ? [appCard(st), alertCard(st, sub, loadSetup), app.me.admin && people, devicesCard(st), app.me.admin && passwordCard(), signOutCard(st)]
-      : st.local ? [phoneCard(st), alertCard(st, sub, loadSetup), people, devicesCard(st), st.autostart !== null && startCard(st)] : [appCard(st), alertCard(st, sub, loadSetup), signOutCard(st)]), hooks2 && hookCard(hooks2), home, app.me.admin && logCard(), app.me.admin && moveCard(), app.me.admin && staggerCard(), app.me.admin && detectCard(), app.me.admin && systemCard()].filter(Boolean));
+      : st.local ? [phoneCard(st), alertCard(st, sub, loadSetup), people, devicesCard(st), st.autostart !== null && startCard(st)] : [appCard(st), alertCard(st, sub, loadSetup), signOutCard(st)]), hooks2 && hookCard(hooks2), home, app.me.admin && logCard(), app.me.admin && moveCard(), days, app.me.admin && staggerCard(), app.me.admin && detectCard(), app.me.admin && systemCard()].filter(Boolean));
 }
 
 function printersCard() {
@@ -91,8 +97,13 @@ function systemCard() {
   return card('System', box);
 }
 const logCard = () => card('Activity log', h('p', { class: 'dim' }, 'Who did what in Print Bench: prints, controls, files, people and settings.'), h('div', null, h('button', { onclick: logDialog }, 'Open the log')));
+const TINTS = [['', 'Blue', '#0d6efd'], ['teal', 'Teal', '#0f766e'], ['green', 'Green', '#15803d'], ['violet', 'Violet', '#7c3aed'], ['orange', 'Orange', '#c2410c'], ['rose', 'Rose', '#be123c']];
+const setRoot = (k, v) => { if (v) document.documentElement.dataset[k] = v; else delete document.documentElement.dataset[k]; try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch { /* private window */ } };
 function lookCard() {
-  return card('Look', h('p', { class: 'dim' }, 'Only for this device.'), choices('Look', [['auto', 'Same as device'], ['light', 'Light'], ['dark', 'Dark']], theme.get(), theme.set), h('div', null, h('button', { onclick: menuDialog }, 'Change the menu')));
+  return card('Look', h('p', { class: 'dim' }, 'Only for this device.'), choices('Look', [['auto', 'Same as device'], ['light', 'Light'], ['dark', 'Dark']], theme.get(), theme.set),
+    h('div', { class: 'tints', role: 'group', 'aria-label': 'Accent color' }, TINTS.map(([k, t, c]) => h('button', { type: 'button', color: c, title: t, 'aria-label': t, 'aria-pressed': (document.documentElement.dataset.tint || '') === k ? 'true' : 'false', onclick: e => { setRoot('tint', k); for (const b of e.currentTarget.parentNode.children) b.setAttribute('aria-pressed', b === e.currentTarget ? 'true' : 'false'); } }))),
+    h('label', { class: 'line' }, h('span', null, 'Black instead of dark gray', h('small', null, 'With the dark look. Saves battery on phones with an OLED screen.')), h('input', { type: 'checkbox', role: 'switch', checked: document.documentElement.dataset.ground === 'black', onchange: e => setRoot('ground', e.target.checked ? 'black' : '') })),
+    h('div', null, h('button', { onclick: menuDialog }, 'Change the menu')));
 }
 
 function printingCard() {
@@ -215,10 +226,26 @@ function hookCard(list) {
     h('div', { class: 'stack' }, Object.entries(KIND).map(([k, t]) => h('label', { class: 'check' }, h('input', { type: 'checkbox', name: k, checked: ['done', 'problem', 'care', 'digest'].includes(k) }), h('span', null, t)))),
     h('p', { class: 'note' }, 'A test email is sent when you press Add. Printer and print names go to your mail provider.'),
   ], 'Add', async d => { await api('POST', '/api/hooks', { style: 'email', name: 'Email', user: d.get('user'), pass: d.get('pass'), to: d.get('to'), host: d.get('host'), port: d.get('host') ? +d.get('port') : 0, kinds: Object.keys(KIND).filter(k => d.get(k)) }); await loadSetup(); });
-  return card('Email, texts, Pushover, Discord, Slack, ntfy, Gotify and more', h('p', { class: 'dim' }, 'An email, text or message when a print finishes or fails, a printer reports an error, or maintenance is due. It works for every printer.'),
-    list.length > 0 && h('ul', { class: 'queue' }, list.map(x => h('li', null, h('div', { class: 'row between' }, h('div', { class: 'grow' }, h('p', { class: 'clip' }, x.name), h('p', { class: 'dim small clip' }, `${x.host}: ${x.kinds.map(k => (/^AI/.test(KIND[k]) ? KIND[k] : KIND[k].toLowerCase())).join(', ')}`)),
+  const telegram = () => open('Telegram', [
+    h('ol', { class: 'plain' }, h('li', null, 'In Telegram, write to @BotFather, send /newbot and follow along. It gives you a token.'), h('li', null, 'Open your new bot and press Start, or add it to a group and write something there.'), h('li', null, 'Paste the token here.')),
+    field('Token', h('input', { name: 'token', type: 'password', required: true, autocomplete: 'off', maxlength: '90' })), field('Chat', h('input', { name: 'chat', maxlength: '42', autocomplete: 'off', placeholder: 'Found by itself' }), 'Leave it empty: Print Bench takes the chat that wrote to the bot last.'),
+    h('div', { class: 'stack' }, Object.entries(KIND).map(([k, t]) => h('label', { class: 'check' }, h('input', { type: 'checkbox', name: k, checked: ['done', 'problem', 'care'].includes(k) }), h('span', null, t)))),
+    h('p', { class: 'note' }, 'Printer and print names are sent to Telegram.'),
+  ], 'Add', async d => { await api('POST', '/api/hooks', { style: 'telegram', name: 'Telegram', token: d.get('token'), chat: d.get('chat'), kinds: Object.keys(KIND).filter(k => d.get(k)) }); await loadSetup(); });
+  const hours = Array.from({ length: 24 }, (_, i) => [i, new Date(2024, 0, 1, i).toLocaleTimeString([], { hour: 'numeric' })]);
+  const change = x => { const all = app.data.printers, q = x.options.quiet, mine = x.options.printers; open(`What ${x.name} sends`, [
+    h('div', { class: 'stack' }, Object.entries(KIND).map(([k, t]) => h('label', { class: 'check' }, h('input', { type: 'checkbox', name: k, checked: x.kinds.includes(k) }), h('span', null, t)))),
+    all.length > 1 && [h('h3', null, 'From'), h('div', { class: 'stack' }, all.map(p => h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'printer', value: String(p.id), checked: !mine || mine.includes(p.id) }), h('span', null, p.name))))],
+    h('h3', null, 'At night'), h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'quiet', checked: !!q }), h('span', null, 'Quiet hours: only send problems')),
+    h('div', { class: 'pair' }, field('From', select('from', hours, q?.from ?? 22)), field('Until', select('to', hours, q?.to ?? 7)))],
+  'Save', async d => { const on = d.getAll('printer').map(Number), tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (all.length > 1 && !on.length) throw new Error('Choose at least one printer.');
+    await api('POST', `/api/hooks/${x.id}/when`, { kinds: Object.keys(KIND).filter(k => d.get(k)), options: { ...(all.length > 1 && on.length < all.length && { printers: on }), ...(d.get('quiet') && { quiet: { from: +d.get('from'), to: +d.get('to'), tz } }) } }); await loadSetup(); }); };
+  return card('Email, texts, Pushover, Telegram, Discord, Slack, ntfy, Gotify and more', h('p', { class: 'dim' }, 'An email, text or message when a print finishes or fails, a printer reports an error, or maintenance is due. It works for every printer.'),
+    list.length > 0 && h('ul', { class: 'queue' }, list.map(x => h('li', null, h('div', { class: 'row between' }, h('div', { class: 'grow' }, h('p', { class: 'clip' }, x.name), h('p', { class: 'dim small clip' }, `${x.host}: ${x.kinds.map(k => (/^AI/.test(KIND[k]) ? KIND[k] : KIND[k].toLowerCase())).join(', ')}`), (x.options.quiet || x.options.printers) && h('p', { class: 'dim small clip' }, [x.options.printers && `only ${app.data.printers.filter(p => x.options.printers.includes(p.id)).map(p => p.name).join(', ')}`, x.options.quiet && 'quiet at night'].filter(Boolean).join(', '))),
+      h('button', { 'aria-label': `Change what ${x.name} sends`, onclick: () => change(x) }, 'Change'),
       h('button', { 'aria-label': `Test ${x.name}`, onclick: act(async () => { await api('POST', `/api/hooks/${x.id}/test`, {}); toast('Test message sent'); }) }, 'Test'), h('button', { class: 'danger', 'aria-label': `Remove ${x.name}`, onclick: then(() => api('DELETE', `/api/hooks/${x.id}`)) }, 'Remove'))))),
-    h('div', { class: 'row' }, h('button', { class: 'primary', onclick: email }, 'Email me'), h('button', { onclick: text }, 'Text my phone'), h('button', { onclick: pushover }, 'Pushover'), h('button', { onclick: add }, 'Add another service')));
+    h('div', { class: 'row' }, h('button', { class: 'primary', onclick: email }, 'Email me'), h('button', { onclick: text }, 'Text my phone'), h('button', { onclick: pushover }, 'Pushover'), h('button', { onclick: telegram }, 'Telegram'), h('button', { onclick: add }, 'Add another service')));
 }
 
 function devicesCard({ sessions }) {
@@ -247,14 +274,15 @@ function signOutCard({ web }) {
 
 /** first is true on a new server, where the visitor sets the password with the code from its log. */
 export function signInForm(done, first) {
+  const code = h('input', { name: 'code2', autocomplete: 'one-time-code', maxlength: '12', placeholder: '123456' }), second = h('div', { hidden: true }, field('Code from your authenticator app', code, 'Or one of your backup codes.'));
   const error = h('p', { class: 'error', role: 'alert', hidden: true }), button = h('button', { class: 'primary' }, first ? 'Set password and sign in' : 'Sign in');
   return h('form', { class: 'signin', onsubmit: async e => {
     e.preventDefault();
     button.disabled = true; error.hidden = true;
-    try { const d = new FormData(e.target); await api('POST', first ? '/api/first' : '/api/signin', { password: d.get('password'), code: d.get('code'), person: d.get('person') }); await done(); } catch (x) { error.textContent = x.message; error.hidden = false; } finally { button.disabled = false; }
+    try { const d = new FormData(e.target); await api('POST', first ? '/api/first' : '/api/signin', { password: d.get('password'), code: d.get('code'), person: d.get('person'), code2: d.get('code2') }); await done(); } catch (x) { if (x.second) { const now = second.hidden; second.hidden = false; code.value = ''; code.focus(); if (now) return; } error.textContent = x.message; error.hidden = false; } finally { button.disabled = false; }
   } }, h('img', { src: '/icon-192.png', alt: '', width: '52', height: '52' }), h('h2', null, first ? 'Set up Print Bench' : 'Sign in to Print Bench'),
   first && h('p', { class: 'dim' }, 'Your server wrote a setup code in its log when it started. With Docker, see it with:'), first && h('code', null, 'docker compose logs'),
   first && field('Setup code', h('input', { name: 'code', required: true, autocomplete: 'off', autocapitalize: 'characters', placeholder: 'ABCDE-12345' })),
   first ? h('input', { type: 'text', name: 'username', value: 'Print Bench', autocomplete: 'username', hidden: true }) : field('Name', h('input', { name: 'person', maxlength: '40', autocomplete: 'username', autocapitalize: 'words' }), 'Leave this empty if you are the owner.'),
-  field(first ? 'Choose a password' : 'Password', h('input', { name: 'password', type: 'password', required: true, ...(first ? { minlength: '10', maxlength: '200', autocomplete: 'new-password' } : { autocomplete: 'current-password' }) }), first ? "At least 10 characters. Use one you don't use anywhere else." : ''), error, button);
+  field(first ? 'Choose a password' : 'Password', h('input', { name: 'password', type: 'password', required: true, ...(first ? { minlength: '10', maxlength: '200', autocomplete: 'new-password' } : { autocomplete: 'current-password' }) }), first ? "At least 10 characters. Use one you don't use anywhere else." : ''), second, error, button);
 }

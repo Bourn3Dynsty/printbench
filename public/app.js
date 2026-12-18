@@ -11,8 +11,10 @@ import { carePage, careKey } from './care.js';
 import { shopPage, shopKey, needCount } from './buy.js';
 import { filamentPage, filamentKey } from './filament.js';
 import { loadSlicers } from './programs.js';
-import { takeShared } from './share.js';
+import { takeShared, fromApp } from './share.js';
 import { printArrived } from './bambu.js';
+import './menu.js';
+import { native, tell, onShare, listenForAlerts, openSite } from './native.js';
 import { files, filesPage, historyPage, jobDialog, labelDialog } from './library.js';
 import { printerPanels, renameDialog } from './printer.js';
 import { allDialog } from './fleet.js';
@@ -46,7 +48,7 @@ const PAGES = {
   cameras: { label: 'Cameras', items: () => app.data.printers.map(p => ({ id: p.id, key: JSON.stringify([p.name, p.is_out, p.status.online, p.status.state, p.status.working, p.status.doing, p.status.progress, p.status.light]), draw: () => cameraCard(p) })), wrap: () => 'cams', empty: firstPrinter },
   queue: { label: 'Queue', badge: () => (runs() ? openAsks().length : 0) + app.data.waiting.reduce((a, w) => a + w.copies, 0) + app.data.jobs.filter(j => j.status === 'queued').length, key: queueKey, page: queuePage },
   projects: { label: 'Projects', add: ['New project', () => projectDialog()], key: projectsKey, page: () => projectsPage(only) },
-  files: { label: 'Files', add: ['Add files', () => picker.click()], key: () => [app.data.files, app.data.shapes, app.data.inbox, app.data.downloads, app.data.desktops.map(d => ({ ...d, seen: 0 }))], page: filesPage },
+  files: { label: 'Files', add: ['Add files', () => picker.click()], key: () => [app.data.files, app.data.shapes, app.data.recipes.length > 0, app.data.inbox, app.data.downloads, app.data.desktops.map(d => ({ ...d, seen: 0 }))], page: filesPage },
   filament: { label: 'Filament', add: ['Add spool', () => spoolDialog(app.data)], key: filamentKey, page: filamentPage },
   shop: { label: 'Shop', badge: needCount, key: shopKey, page: shopPage },
   history: { label: 'History', key: () => [app.data.history, app.data.files.length, app.data.prefs], page: historyPage },
@@ -80,11 +82,11 @@ function drawNav() {
   // Section labels over the menu, as long as each section's pages stay together.
   const groupOf = k => Object.entries(GROUPS).find(([, ks]) => ks.includes(k))?.[0] || '', seq = all.map(([k]) => groupOf(k)).filter((g, i, l) => g !== l[i - 1]), labels = seq.length === new Set(seq).size;
   $('nav').replaceChildren(...all.flatMap(([k, p], i) => [k === 'setup' && h('hr'), labels && groupOf(k) && groupOf(k) !== groupOf(all[i - 1]?.[0]) && h('p', { class: 'group extra', 'aria-hidden': 'true' }, groupOf(k)), h('button', { 'data-page': k, 'aria-current': k === here && 'page', title: p.label, class: PHONE.includes(k) ? '' : 'extra', onclick: () => app.go(k) }, icon(k), h('span', { class: 'name' }, p.label), h('span', { class: 'badge', hidden: true }))].filter(Boolean)),
-    ...menuLinks().map(([name, url]) => h('button', { class: 'extra', title: `${name} (opens in a new tab)`, onclick: () => window.open(url, '_blank', 'noopener') }, icon('right'), h('span', { class: 'name' }, name))),
+    ...menuLinks().map(([name, url]) => h('button', { class: 'extra', title: `${name} (opens in a new tab)`, onclick: () => openSite(url) }, icon('right'), h('span', { class: 'name' }, name))),
     ...(app.me.admin ? [h('button', { class: 'extra', title: 'Add printer', onclick: addPrinter }, icon('plus'), h('span', { class: 'name' }, 'Add printer'))] : []),
     h('button', { class: 'more', 'aria-current': !PHONE.includes(here) && 'page', onclick: () => show('More', h('div', { class: 'stack' },
       all.filter(([k]) => !PHONE.includes(k)).map(([k, p]) => h('button', { class: 'line', onclick: () => { dialog.close(); app.go(k); } }, h('span', { class: 'row' }, icon(k), p.label))),
-      menuLinks().map(([name, url]) => h('button', { class: 'line', onclick: () => { dialog.close(); window.open(url, '_blank', 'noopener'); } }, h('span', { class: 'row' }, icon('right'), name)))), h('button', { onclick: () => dialog.close() }, 'Close')) }, icon('more'), h('span', { class: 'name' }, 'More'), h('span', { class: 'badge', hidden: true })));
+      menuLinks().map(([name, url]) => h('button', { class: 'line', onclick: () => { dialog.close(); openSite(url); } }, h('span', { class: 'row' }, icon('right'), name)))), h('button', { onclick: () => dialog.close() }, 'Close')) }, icon('more'), h('span', { class: 'name' }, 'More'), h('span', { class: 'badge', hidden: true })));
 }
 /** Makes the menu wide or just its pictures. What you pick is remembered on this device. */
 function flipMenu() {
@@ -159,7 +161,7 @@ function drawHead(p) {
       page.add && (runs() || (tab === 'files' && app.me.role === 'member')) && (!page.admin || app.me.admin) && iconButton('plus', page.add[0], page.add[1], { cls: 'primary' })])].filter(Boolean));
   }
   if ($('#sub').textContent !== sub) $('#sub').textContent = sub;
-  const t = tabTitle(p); if (document.title !== t) document.title = t;
+  const t = tabTitle(p); if (document.title !== t) { document.title = t; if (native) { const on = app.data.printers.filter(x => x.status.state === 'printing' || x.status.state === 'paused').sort((a, b) => (a.status.remaining || 1e9) - (b.status.remaining || 1e9))[0]; tell({ do: 'progress', value: on ? Math.round(on.status.progress || 0) : -1, held: on?.status.state === 'paused', title: t }); } }
 }
 
 // ---- drawing. Only what changed is replaced, and never in the middle of a click or while something is being filled in.
@@ -219,7 +221,7 @@ for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, () => setT
 addEventListener('focusout', () => setTimeout(render, 0));
 
 // ---- adding files
-async function addFiles(list) {
+async function addFiles(list, printer) {
   if (!app.data) return;
   const into = tab === 'files' ? files.folder : null;
   let n = 0, last, same = [];
@@ -227,16 +229,20 @@ async function addFiles(list) {
     toast(`Adding ${f.name}…`);
     try { last = await api('POST', `/api/files?name=${encodeURIComponent(f.name)}${into ? `&folder=${encodeURIComponent(into)}` : ''}`, f); n++; if (last.same) same.push(`${f.name} is the same file as ${last.same.name}${last.same.folder ? ` in ${last.same.folder}` : ''}, which was already in Files.`); } catch (e) { toast(`${f.name}: ${e.message}`); return; }
   }
-  if (n) { toast(same.length ? same.join(' ') : n === 1 ? 'File added' : `${n} files added`); files.kind = last.shape ? 'models' : 'sliced'; files.folder = into; files.q = ''; app.go('files'); }
+  if (n) { toast(same.length ? same.join(' ') : n === 1 ? 'File added' : `${n} files added`); files.kind = last.shape ? 'models' : 'sliced'; files.folder = into; files.q = ''; if (!printer) app.go('files'); }
+  if (printer && last) return printArrived(last, 'print', printer);
   if (n === 1 && list.length === 1 && runs() && matchMedia('(max-width: 760px)').matches) printArrived(last); // on a phone, straight on to printing, like Bambu Handy
 }
 picker.addEventListener('change', () => { addFiles([...picker.files]); picker.value = ''; });
-addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('dragging'); });
-addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('dragging'); });
-addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('dragging'); if (e.dataTransfer.files.length) addFiles([...e.dataTransfer.files]); });
+// One file dropped on a printer goes on to printing there. Anywhere else, files are only added.
+let over = null;
+const aim = el => { if (over === el) return; over?.classList.remove('aimed'); over = el; over?.classList.add('aimed'); };
+addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('dragging'); aim(runs() && app.data && e.target.closest?.('[data-printer]') || null); });
+addEventListener('dragleave', e => { if (!e.relatedTarget) { document.body.classList.remove('dragging'); aim(null); } });
+addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('dragging'); const on = +over?.dataset.printer; aim(null); const list = [...e.dataTransfer.files]; if (list.length) addFiles(list, list.length === 1 ? app.data?.printers.find(p => p.id === on) : null); });
 
 // ---- signing in and staying connected
-let events, retry;
+let events, retry, heard = false;
 /** The first message holds everything. Later ones hold only what changed. */
 function fold(old, news) {
   if (!old || !news.order) return { ...old, ...news };
@@ -263,7 +269,7 @@ async function start() {
   quality.local = app.me.local; hooks.look = !runs(); headKey = ''; drawBar(); loadSlicers();
   let first = true;
   events = new EventSource('/api/events');
-  events.onmessage = e => { app.data = fold(first ? null : app.data, JSON.parse(e.data)); first = false; $('#lost').hidden = true; render(); if (shared) { shared = false; takeShared().catch(x => toast(x.message)); } };
+  events.onmessage = e => { app.data = fold(first ? null : app.data, JSON.parse(e.data)); first = false; $('#lost').hidden = true; render(); if (native && !heard) { heard = true; onShare(fromApp); listenForAlerts(); } if (shared) { shared = false; takeShared().catch(x => toast(x.message)); } };
   events.onerror = () => { events.close(); $('#lost').hidden = false; clearTimeout(retry); retry = setTimeout(start, 3000); };
 }
 hooks.signedOut = start;

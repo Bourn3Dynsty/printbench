@@ -82,6 +82,34 @@ If the build or start fails, or a camera doesn't show, `docker compose logs` sho
 
 What the server had before is set aside in its data, not deleted.
 
+## The apps for Windows and Android
+
+Your server hands out two apps that connect to it. Open **Settings**, **Apps for Windows and Android** and download the one you need. They show the same pages as the browser, so there is nothing new to learn, and sign in the same way.
+
+### Windows
+
+Open `Print-Bench.exe` and choose **Install**. It installs for you only, without an administrator, and can be removed in Windows' own list of apps. Windows may say it doesn't know the app, because it isn't signed with a paid certificate: choose **More info**, then **Run anyway**. Type your server's address or choose **Find it on my network**.
+
+- Closing the window keeps it next to the clock, where it shows alerts as Windows notifications. Click one to open that printer. Right-click the icon to go to a page, send files, or quit.
+- The taskbar button shows how far the print is.
+- Right-click a model or sliced file in Explorer and choose **Send to**, **Print Bench**.
+- **Settings**, **Your desktop**, **Connect this PC** runs the desktop helper inside the app (see "Your desktop" below), so no second window has to stay open. It still needs Node.js 22.13 or newer. If you use the separate helper already, close it first.
+
+### Android
+
+Open the same settings page on the phone, download the app, and allow your browser to install it when Android asks. It needs Android 10 or newer.
+
+- **Alerts work over plain http too**, so at home, or over a VPN such as UniFi, you need no encrypted address for them. Turn them on under **Settings**, **Alerts on this device**. The app keeps its own connection to your server, without Google's servers in between, which is why Android shows a small "Listening for alerts" notice. You can turn off that notice in Android's settings.
+- Allow it to **run in the background** when Settings offers it, or Android may hold alerts back while the phone sleeps.
+- While a print runs, a problem alert has a **Pause the print** button.
+- Share a model, a sliced file or a MakerWorld link to Print Bench from any app.
+
+Away from home the phone still has to reach your server, through Tailscale or your VPN.
+
+**Updates:** when the server has a newer app than you, **Settings**, **This app** says so. Open the download to install it over the old one.
+
+**Building them yourself:** `npm run apps`. What it needs is written at the top of `tools/apps.js`. The Android app is signed with a key that is not in this repository. Phones only accept an update signed with the same key, so keep a copy of it somewhere safe.
+
 ## Your desktop: slice there, print from the server
 
 On your desktop, open the server's page, then **Settings**, **Your desktop**, **Connect a desktop**. You get a zip file. Unzip it somewhere it can stay and double-click `Print Bench Desktop.cmd`. It needs [Node.js](https://nodejs.org) 22.13 or newer on that PC. Leave the window open, or turn on starting with Windows from the same card.
@@ -122,6 +150,20 @@ STL, OBJ and 3MF models work. A 3MF keeps its parts and painted colors, and you 
 
 Slicing was tried with both real slicers for all four printers, with single models and with real multi-color 3MF files. **No print made this way has been printed yet.** Look at the layers and stay for the first one.
 
+### Your own profiles and recipes
+
+**Profiles:** under **Settings**, **Slicer profiles and recipes**, bring in the quality and filament profiles you made in Bambu Studio or Orca (a `.json`, `.orca_filament`, `.bbscfg`, `.bbsflmt` or `.zip` export). They are then offered in the slicing window under **Yours**, for printers they suit. Only settings come in: G-code lines, programs and addresses inside a profile are dropped. When the desktop does the slicing, update its Print Bench program first.
+
+**Recipes:** choose everything in the slicing window once and press **Save as recipe**. From then on one press on a model slices it that way and puts it in that printer's queue, in the shared queue, or only in Files.
+
+### See the model in 3D
+
+The slicing window shows the model on the plate of the printer you picked, in the colors of the spools you picked, and follows the size and the number of copies. It says how large the model is, and when it is larger than the plate or the copies don't all fit. The slicer decides where each copy ends up. Drag to turn it, scroll or pinch to zoom, right-drag to move it.
+
+Under **Files**, **Models**, press a model's picture to see it large, try the colors you have loaded on it, and go on to **Arrange** or **Slice**. Models without a picture, such as STL files, get one drawn the first time someone who may add models opens the page. STEP files can't be shown.
+
+A 3MF shows its painted colors. A triangle painted in several colors gets the one that covers most of it, so fine painting looks a little coarser here than in the slicer. The slicer itself gets the file as it is.
+
 ### Arrange the plate yourself
 
 Under **Files**, **Models**, press **Arrange** on an STL, OBJ or 3MF model. It opens the build plate of one of your printers in 3D, at the size that printer's slicer settings give.
@@ -157,8 +199,9 @@ This uses the network the same way as `network_mode: host`, so it needs a Linux 
 
 If your UniFi gateway already has a VPN server, or you use Teleport, you don't need Tailscale to reach Print Bench. Turn the VPN on on your phone and open `http://<your server's address>:8484`, the same address as at home. Cameras, controls, queue, files and slicing all work. If the page doesn't open, check in UniFi that the VPN's network may reach the one the server is on.
 
-Two things don't work over plain http, because phones don't allow them: installing it as an app, and its own alerts. You have three choices:
+Two things don't work over plain http in a phone's browser: installing the page as an app, and its own alerts. You have these choices:
 
+- **Android:** use the Android app from your server (see "The apps for Windows and Android"). It needs no encrypted address.
 - **Keep it simple:** put the page on your home screen as a bookmark, and get alerts through the ntfy app (see below).
 - **Your own domain:** if you have a reverse proxy with a certificate, such as Caddy, Traefik or Nginx Proxy Manager, point a name at port 8484 and have it send `X-Forwarded-Proto`. Keep it reachable from home and the VPN only. The app and alerts then work over the UniFi VPN.
 - **Tailscale** next to it, as above.
@@ -293,6 +336,8 @@ Add `.stl`, `.3mf`, `.step` or `.obj` files under **Files**, **Models**. On the 
 
 Under **Settings**, **People**, give others their own name and password. Someone who may **use the printers** can do everything except change Settings. Someone who may **add files and ask for prints** can't control or start anything. Someone who may **only look** can't change anything. The owner signs in with the name left empty. History shows who started a print, and Statistics adds it up by person.
 
+**Two-step sign-in:** under **Settings**, the owner and each person can have sign-in also ask for six numbers from an authenticator app. You get 8 backup codes, each good for one sign-in. Lost the phone and the codes? Resetting the password on the server turns it off too.
+
 **Requests:** when someone asks for a print, it shows up at the top of **Queue** and on the **Overview**. Approve it and it joins the queue, or decline it with a reason they can read. You can also get an alert or a Discord or Slack message for each request. If you turned alerts on before this version, tick **Someone asks for a print** under **Settings**. Files sent with a slicer's key go straight to your queue without approval, so only give keys to people you trust with that.
 
 ## Friends
@@ -357,7 +402,7 @@ A project is a set of files and how many good prints you need of each, with a de
 
 ## Look inside a file
 
-The layers button on a file shows every layer as the printer will draw it, colored by filament or by line type. While a print from Print Bench is running, the same button on its printer follows along. Large files take a moment the first time.
+Press a file's picture, or its layers button, to see the print in 3D, made of the lines the printer will draw. Drag the slider or press play to build it up layer by layer. **Layer** shows one layer at a time from above. Both are colored by filament or by line type. In a very large print the 3D view leaves out the inside of the layers below the one you are on, and may join layers, so it still turns smoothly; **Layer** always shows everything. While a print from Print Bench is running, the same button on its printer follows along. Large files take a moment the first time.
 
 ## Timelapses
 
@@ -454,11 +499,17 @@ Give each printer tasks that come due after a number of print hours, days, or wh
 
 **Texts:** under **Settings**, choose **Text my phone**. Texts go through Twilio, from a number you rent there (about a dollar a month, plus about a cent a text in the US; US numbers need Twilio's texting registration first). Copy the Account SID and Auth Token from the Twilio console, give your Twilio number and your mobile with the country code, and pick what to be told: a print finished or failed, a printer reported an error, a print started, layer and progress points, maintenance, requests, AI advice after a failed print, and the daily filament prices. It works for every printer, Bambu Lab and Snapmaker alike. The token stays on the server. Use **Test** to send one text.
 
+**Telegram:** make a bot with @BotFather, press Start in it, and paste its token under **Settings**. Print Bench finds your chat by itself.
+
+**When and for which printers:** **Change** next to a service picks its kinds of message, its printers, and quiet hours in which only problems are sent.
+
 **Other programs:** under **Settings**, add a webhook address to get a message when a print finishes, something goes wrong or maintenance is due. Printer and print names are sent to that service. This has only been tested against a stand-in, so use **Test** after adding one.
 
 ## Statistics
 
 **Statistics** shows prints, success rate, print time and filament over 30 days, 90 days, 12 months or all time, by printer and by material. You can download everything as a CSV file. Under **Settings**, fill in what filament, electricity and wear cost to see what prints cost. A spool can have its own price. Each print keeps the cost it had when it ended. Older prints use today's prices.
+
+**Day by day** is a calendar of the last year: the darker the square, the more was printed. **Records** has the longest print, the busiest day and the most prints in a row without a failure, and **Success by length of print** shows whether long prints fail more.
 
 Open a print under **History** to correct its result or say why it failed. Statistics adds the reasons up.
 
@@ -473,6 +524,10 @@ Open a print under **History** to correct its result or say why it failed. Stati
 It counts prints Print Bench saw end. Prints started from a slicer count too, but their filament use is often unknown, and the page says how many of those there are. A stopped print counts for the share it finished, so the weight is an estimate.
 
 ## Track your filament
+
+### Shelves, boxes and lists
+
+**Shelves, boxes and the whole list** on the Filament page shows what is kept where, and renames a place for all its spools. The list can be downloaded as CSV, and a CSV from a spreadsheet or another filament program can be brought in: the usual column names are understood. If one row is wrong, that batch of up to 200 is not added and you are told which row it is.
 
 ### Spoolman
 
@@ -534,7 +589,7 @@ The H2C and H3C need a USB stick in them to be started from here, because that i
 
 **What Bambu Handy has that this doesn't:** your MakerWorld account (likes, points, collections), and setting up a new printer.
 
-**What SimplyPrint has that this doesn't:** starting one print after another by itself, a 3D view to place and turn models before slicing, your own slicer profiles in the browser, its own AI failure detection (the Bambu printers' own detection can be switched on from here, where the printer reports it), staggered starts, limits per person, access to only some printers, fields you make up yourself, a floor plan, NFC tags, two-step sign-in, email and SMS messages, and support for many more printer brands.
+**What SimplyPrint has that this doesn't:** starting one print after another by itself, its own AI failure detection (the Bambu printers' own detection can be switched on from here, where the printer reports it), limits per person, access to only some printers, fields you make up yourself, a floor plan, NFC tags, and support for many more printer brands.
 
 ## AI assistants (MCP)
 
@@ -570,8 +625,10 @@ With your own **Obico** server (self-hosted; Print Bench uses its `ml_api` conta
 - Files sliced for a different printer model are refused. So is starting a print when the printer says it is a different model from the one you chose.
 - If a tracked spool has too little left for a print, you are warned before it starts. This doesn't cover prints you start on the printer's own screen.
 - Filament weights only go down for prints started through Print Bench, for spools assigned to a slot.
+- Right-click a printer, file or spool for a menu of what its buttons do (Shift and right-click gives the browser's own). Drop a file on a printer's card to print it there.
+- Under **Settings**, **Look**, each device can have its own accent color, and black instead of dark gray.
 - On Windows, your printers, files and history are in the `data` folder. It includes the printers' access codes, so don't share it.
-- A copy of that data is made every day and kept for a week in `data/backups`. If the data is ever damaged, Print Bench goes back to the newest good copy and tells you. The copies don't include your sliced files, models, timelapses or printer photos, and they are on the same disk, so copy the `data` folder elsewhere if you want protection from a failed drive.
+- A copy of that data is made every day and kept for a week in `data/backups`. Under **Settings**, **Daily copies**, you can go back to one of those days; passwords, signed-in devices and files stay as they are. If the data is ever damaged, Print Bench goes back to the newest good copy and tells you. The copies don't include your sliced files, models, timelapses or printer photos, and they are on the same disk, so copy the `data` folder elsewhere if you want protection from a failed drive.
 
 ## Tests
 

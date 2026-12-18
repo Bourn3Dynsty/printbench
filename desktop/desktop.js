@@ -52,7 +52,7 @@ export class Desktop {
     this.say(`Sent ${query.name}`);
   }
   async state() {
-    return JSON.stringify({ service: this.service, slicers: (await this.launcher.list()).map(s => s.id), slices: await this.slicer.models().catch(() => []), downloads: !!this.dl().since, move: !!this.dl().move, alerts: this.config.alerts !== false, backups: this.config.backups !== false, kept: this.newestKept() || '', folder: this.sendDir, folders: this.foldersView(), bad: this.inboxView().bad, version: this.version, autostart: this.autostart.file ? this.autostart.on : null });
+    return JSON.stringify({ service: this.service, own: true, slicers: (await this.launcher.list()).map(s => s.id), slices: await this.slicer.models().catch(() => []), downloads: !!this.dl().since, move: !!this.dl().move, alerts: this.config.alerts !== false, backups: this.config.backups !== false, kept: this.newestKept() || '', folder: this.sendDir, folders: this.foldersView(), bad: this.inboxView().bad, version: this.version, autostart: this.autostart.file && !process.env.PRINT_BENCH_APP ? this.autostart.on : null });
   }
   changed() { if (this.online) this.state().then(s => this.call('/desktop/state', s)).catch(() => {}); }
 
@@ -74,7 +74,7 @@ export class Desktop {
   take(m) {
     if (m.do === 'hello') { this.online = true; this.told = false; this.say(`Connected to ${this.config.url}`); return; }
     if (m.do === 'replaced') { this.replaced = true; return; }
-    if (m.do === 'alert') { if (this.config.alerts !== false && !this.service) this.notify(String(m.title || 'Print Bench'), String(m.body || '')); return; }
+    if (m.do === 'alert') { if (!process.env.PRINT_BENCH_APP && (this.config.alerts !== false && !this.service)) this.notify(String(m.title || 'Print Bench'), String(m.body || '')); return; }
     this.act(m).then(result => this.call('/desktop/done', JSON.stringify({ ref: m.ref, result })), e => this.call('/desktop/done', JSON.stringify({ ref: m.ref, error: e.again ? 'The model could not be fetched.' : e.message }))).catch(() => {});
   }
   async act(m) {

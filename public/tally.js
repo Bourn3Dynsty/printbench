@@ -12,6 +12,25 @@ function sums(rows) {
   };
 }
 
+const LONG = [['Under 1 hour', 3600], ['1 to 4 hours', 14400], ['4 to 12 hours', 43200], ['Over 12 hours', Infinity]];
+/** Every day of the last weeks, Monday first, with what ended on it. The last week stops today. */
+export function calendar(all, { weeks = 53, now = Date.now(), printer = 0 }) {
+  const today = dayStart(now), monday = addDays(today, -((today.getDay() + 6) % 7)), days = []; let at = addDays(monday, -7 * (weeks - 1));
+  const key = d => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`, byDay = Map.groupBy(printer ? all.filter(r => r.p === printer) : all, r => key(new Date(r.t)));
+  for (; at <= today; at = addDays(at, 1)) days.push({ at, ...sums(byDay.get(key(at)) || []) });
+  return days;
+}
+/** The best of a list of prints: the longest and heaviest one, the fullest day, and the longest row without a failure. */
+export function records(list) {
+  let run = 0, best = 0; const days = new Map();
+  for (const r of [...list].sort((a, b) => a.t - b.t)) {
+    if (r.s === 'done') best = Math.max(best, ++run); else if (r.s === 'failed') run = 0;
+    const d = dayStart(r.t).getTime(); days.set(d, (days.get(d) || 0) + 1);
+  }
+  const done = list.filter(r => r.s === 'done'), most = f => done.reduce((a, r) => ((f(r) || 0) > (a ? f(a) : 0) ? r : a), null), day = [...days].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0];
+  return { longest: most(r => r.d), heaviest: most(r => r.g), day: day && { at: new Date(day[0]), prints: day[1] }, row: best, rowNow: run };
+}
+
 /** days: how far back to look, or 0 for everything. Days, weeks or months are chosen to fit. */
 export function tally(all, { days, now = Date.now(), printer = 0 }) {
   const rows = printer ? all.filter(r => r.p === printer) : all;
@@ -30,7 +49,7 @@ export function tally(all, { days, now = Date.now(), printer = 0 }) {
     at = next;
   }
 
-  const weight = new Map(), names = new Map(), printers = new Map(), reasons = new Map(), people = new Map(), byType = new Map(), byTime = new Map();
+  const weight = new Map(), names = new Map(), printers = new Map(), reasons = new Map(), people = new Map(), byType = new Map(), byTime = new Map(), byLength = new Map();
   const PARTS = ['Night (0–6)', 'Morning (6–12)', 'Afternoon (12–18)', 'Evening (18–24)'];
   for (const r of inside) {
     if (r.s === 'failed') reasons.set(r.r || 'Not stated', (reasons.get(r.r || 'Not stated') || 0) + 1);
@@ -43,6 +62,7 @@ export function tally(all, { days, now = Date.now(), printer = 0 }) {
     for (const type of new Set(r.m.map(([type]) => type).filter(Boolean))) byType.set(type, [...(byType.get(type) || []), r]);
     const part = PARTS[Math.floor(new Date(r.t - r.d * 1000).getHours() / 6)];
     byTime.set(part, [...(byTime.get(part) || []), r]);
+    const long = LONG.find(([, top]) => r.d < top)[0]; byLength.set(long, [...(byLength.get(long) || []), r]);
   }
   const start = days ? addDays(first, -days) : null;
   return {
@@ -51,6 +71,7 @@ export function tally(all, { days, now = Date.now(), printer = 0 }) {
     reasons: [...reasons].sort((a, b) => b[1] - a[1]),
     typeRates: [...byType].map(([name, list]) => ({ name, ...sums(list) })).sort((a, b) => b.prints - a.prints),
     timeRates: PARTS.filter(p => byTime.has(p)).map(name => ({ name, ...sums(byTime.get(name)) })),
+    lengthRates: LONG.filter(([p]) => byLength.has(p)).map(([name]) => ({ name, ...sums(byLength.get(name)) })), records: records(inside),
     materials: [...weight].filter(([, g]) => g > 0).sort((a, b) => b[1] - a[1]),
     printers: [...printers].map(([id, list]) => ({ id, ...sums(list) })).sort((a, b) => b.seconds - a.seconds),
     people: [...people].map(([name, list]) => ({ name, ...sums(list) })).sort((a, b) => b.prints - a.prints),

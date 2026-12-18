@@ -7,3 +7,6 @@
 !lib
 !desktop
 !public
+!apps
+apps/*
+!apps/ready

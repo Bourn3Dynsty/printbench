@@ -58,7 +58,7 @@ export function homePage() {
     tile('Last 7 days', String(week.length), week.length ? `${time(seconds)} of printing` : 'No prints ended', 'violet'),
     tile('Success', good + bad ? `${Math.round(good / (good + bad) * 100)}%` : '–', bad ? `${bad} failed in the last 7 days` : 'In the last 7 days', 'green')),
   h('div', { class: 'halves' },
-    h('section', { class: 'panel', 'aria-label': 'To do' }, h('h2', null, 'To do'), list.length ? h('ul', { class: 'todo' }, list.map(([pic, what, why, to, hot]) => h('li', null, h('button', { class: `line${hot ? ' hot' : ''}`, onclick: () => app.go(to) }, icon(pic), h('div', { class: 'grow' }, what, h('small', null, why)), icon('right')))))
+    h('section', { class: 'panel', 'aria-label': 'To do' }, h('h2', null, 'To do'), list.length ? h('ul', { class: 'todo' }, list.map(([pic, what, why, to, hot]) => h('li', null, h('button', { class: `line${hot ? ' hot' : ''}`, 'data-page': String(to).split('/')[0], onclick: () => app.go(to) }, icon(pic), h('div', { class: 'grow' }, what, h('small', null, why)), icon('right')))))
       : h('p', { class: 'dim' }, 'Nothing needs you right now.')),
     h('section', { class: 'panel', 'aria-label': 'Printers' }, h('h2', null, 'Printers'), h('ul', { class: 'mini' }, printers.map(row)), h('div', null, h('button', { onclick: () => app.go('wall') }, 'Open the wall screen')))),
   open.length > 0 && h('h2', { class: 'gap' }, 'Projects'), open.length > 0 && h('div', { class: 'grid small' }, open.slice(0, 4).map(projectCard))].filter(Boolean);

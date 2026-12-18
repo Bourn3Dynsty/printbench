@@ -25,11 +25,11 @@ import { HomeAssistant } from './lib/homeassistant.js';
 import { BambuCloud } from './lib/bambucloud.js';
 import { Stores, orderPlan, openShortLink } from './lib/stores.js';
 import { downloadsFolder } from './lib/downloads.js';
-import { Push } from './lib/alerts.js';
+import { KINDS, Push, cleanOptions, isQuiet } from './lib/alerts.js';
 import { Hooks } from './lib/hooks.js';
 import { openWithRescue } from './lib/backup.js';
 import { kit, kitVersion } from './lib/kit.js';
-import { packUp, unpackHere, approve, settleIn } from './lib/move.js';
+import { packUp, unpackHere, approve, settleIn, daysKept, backToDay } from './lib/move.js';
 import { forPrograms } from './lib/slicers.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -39,8 +39,15 @@ const MAX_UPLOAD = 2 * 1024 ** 3;
 // The secure name only works over HTTPS. On a home network without it, a plain cookie is used instead.
 const COOKIE = '__Host-print-bench', PLAIN = 'print-bench';
 
-const upTo = (most, size = 0) => new Transform({ transform(c, _e, cb) { size += c.length; cb(size > most ? new UserError('That file is over 2 GB.', { status: 413 }) : null, c); } });
+const upTo = (most, size = 0) => new Transform({ transform(c, _e, cb) { size += c.length; cb(size > most ? new UserError(most < 1e9 ? 'That file is too large.' : 'That file is over 2 GB.', { status: 413 }) : null, c); } });
+// The apps for Windows and Android. apps/ready is filled by "npm run apps".
+const APPS = { windows: { file: 'Print-Bench.exe', type: 'application/vnd.microsoft.portable-executable' }, android: { file: 'Print-Bench.apk', type: 'application/vnd.android.package-archive' } };
+const appsHere = () => {
+  let made = {}; try { made = JSON.parse(fs.readFileSync(path.join(ROOT, 'apps', 'ready', 'versions.json'), 'utf8')); } catch { /* came without them */ }
+  return Object.fromEntries(Object.entries(APPS).filter(([k, a]) => made[k] && fs.existsSync(path.join(ROOT, 'apps', 'ready', a.file))).map(([k, a]) => [k, { version: String(made[k]), size: fs.statSync(path.join(ROOT, 'apps', 'ready', a.file)).size, link: `/app/${k}` }]));
+};
 const deviceName = ua => {
+  if (/PrintBenchApp\//.test(ua || '')) return /Android/.test(ua) ? 'Android, Print Bench app' : 'Windows, Print Bench app';
   const os = /iPhone|iPad|Android|Windows|Macintosh|Linux/.exec(ua || '')?.[0].replace('Macintosh', 'Mac') || 'Device';
   const app = /Edg|OPR|Firefox|FxiOS|CriOS|Chrome|Safari/.exec(ua || '')?.[0];
   return app ? `${os}, ${{ Edg: 'Edge', OPR: 'Opera', FxiOS: 'Firefox', CriOS: 'Chrome' }[app] || app}` : os;
@@ -81,6 +88,15 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
     const image = id && ['done', 'problem', 'layer'].includes(kind) ? await shoot(id) : null;
     await push.send(kind, title, body, id, undefined, { ...(image && { image }), ...(manager.drivers.get(id)?.status.state === 'printing' && { pause: true }) });
   };
+  // The apps for Windows and Android keep one line open for alerts, since web push doesn't work inside an app.
+  const lines = new Set(), lately = []; let lastId = 0; // the last alerts, for an app that was away for a moment
+  const alertApps = (kind, title, body, printerId, only) => {
+    const a = { id: lastId = Math.max(Date.now(), lastId + 1), kind, title: String(title).slice(0, 120), body: String(body ?? '').slice(0, 400), printerId: printerId ?? null, ...(manager.drivers.get(printerId)?.status.state === 'printing' && { pause: true }) };
+    if (!only) { lately.push(a); if (lately.length > 60) lately.shift(); }
+    for (const l of lines) if (only ? l.sid === only.sid : wants(l, a)) tellApp(l, a);
+  };
+  const wants = (l, a) => l.kinds.includes(a.kind) && (!a.printerId || !l.options.printers || l.options.printers.includes(a.printerId));
+  const tellApp = (l, a) => l.res.write(`${JSON.stringify({ ...a, silent: a.kind === 'progress' || (a.kind !== 'problem' && isQuiet(l.options.quiet)) })}\n`);
   const clients = new Map(); // response -> { sid: session id or null on this PC, out: where to write, behind }
   let pending, sent = {};
   manager.on('change', () => {
@@ -105,8 +121,8 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
       }
     }, 300);
   });
-  manager.on('alert', (...a) => { manager.alertDesktops(...a); alertPhones(...a).catch(e => console.error(e.message)); hooks.send(...a).catch(e => console.error(e.message)); });
-  const dropClients = test => { for (const [res, { sid }] of clients) if (sid !== null && test(sid)) res.destroy(); };
+  manager.on('alert', (...a) => { manager.alertDesktops(...a); alertApps(...a); alertPhones(...a).catch(e => console.error(e.message)); hooks.send(...a).catch(e => console.error(e.message)); });
+  const dropClients = test => { for (const l of lines) if (l.sid !== null && test(l.sid)) l.res.destroy(); for (const [res, { sid }] of clients) if (sid !== null && test(sid)) res.destroy(); };
 
   const json = (res, status, body, headers) => {
     res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers });
@@ -149,7 +165,7 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
     }
     // A phone shared something before the page's own helper was running: nothing is kept, the files page opens.
     if (method === 'POST' && pathname === '/share') { req.resume(); res.writeHead(303, { Location: '/#files' }); return res.end(); }
-    if (method !== 'GET' && req.headers['x-print-bench'] !== '1') return json(res, 403, { error: 'Request blocked.' });
+    if (method !== 'GET' && !(method === 'HEAD' && pathname.startsWith('/app/')) && req.headers['x-print-bench'] !== '1') return json(res, 403, { error: 'Request blocked.' });
 
     // A friend's own link: their requests and the print menu, nothing else. No sign-in, so a wrong link is slowed down.
     if (pathname.startsWith('/fapi/')) {
@@ -168,6 +184,12 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
       if (method === 'POST' && what === 'ask') { manager.friendAsk(friend, await readJson(req)); return json(res, 200, { ok: true }); }
       if (method === 'DELETE' && what === 'ask' && ['ask', 'wish'].includes(a)) { manager.friendTakeBack(friend, a, Number(b2)); return json(res, 200, { ok: true }); }
       return json(res, 404, { error: 'Not found' });
+    }
+    if ((method === 'GET' || method === 'HEAD') && pathname.startsWith('/app/')) { // the apps themselves, open to anyone like the page is
+      const a = APPS[pathname.slice(5)], file = a && path.join(ROOT, 'apps', 'ready', a.file);
+      if (!file || !fs.existsSync(file)) return json(res, 404, { error: 'This copy of Print Bench came without that app.' });
+      res.writeHead(200, { 'Content-Type': a.type, 'Content-Length': fs.statSync(file).size, 'Content-Disposition': `attachment; filename="${a.file}"`, 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' });
+      return method === 'HEAD' ? res.end() : pipeline(fs.createReadStream(file), res).catch(() => {});
     }
     if (method === 'GET' && !pathname.startsWith('/api/') && pathname !== '/metrics') { // the page itself holds nothing private
       const file = STATIC.get(pathname === '/' ? '/index.html' : /^\/f\/[\w-]+$/.test(pathname) ? '/friend.html' : pathname);
@@ -190,7 +212,7 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
     if (!local && method === 'POST' && (pathname === '/api/signin' || (web && pathname === '/api/first'))) {
       const b = await readJson(req);
       if (pathname === '/api/first') await access.firstPassword(b.code, b.password);
-      const fresh = await access.signIn(b.password, deviceName(req.headers['user-agent']), pathname === '/api/first' ? '' : b.person);
+      const fresh = await access.signIn(b.password, deviceName(req.headers['user-agent']), pathname === '/api/first' ? '' : b.person, b.code2);
       manager.note(String(b.person || '').trim() || 'Owner', `Signed in on ${deviceName(req.headers['user-agent'])}`);
       return json(res, 200, { ok: true }, { 'Set-Cookie': `${jar}=${fresh}; Path=/; Max-Age=${90 * 86400}; ${flags}` });
     }
@@ -214,7 +236,7 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
       res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Length': zip.length, 'Cache-Control': 'no-store', 'Content-Disposition': 'attachment; filename="Print Bench Desktop.zip"' });
       return res.end(zip);
     };
-    if ((role === 'viewer' || (asks && !asking(method, pathname))) && method !== 'GET' && !/^\/api\/(signout|password|alerts(\/(off|test))?)$/.test(pathname)) throw new UserError(asks ? 'Ask someone who runs the printers to do this.' : 'You can look at everything, but not change it.', { status: 403 });
+    if ((role === 'viewer' || (asks && !asking(method, pathname))) && method !== 'GET' && !/^\/api\/(signout|password|two-step\/\w+|alerts(\/(off|test))?)$/.test(pathname)) throw new UserError(asks ? 'Ask someone who runs the printers to do this.' : 'You can look at everything, but not change it.', { status: 403 });
 
     const done = method !== 'GET' && manager.watch(method, pathname);
     if (done) { const end = res.end; res.end = (...a) => { if (res.statusCode < 300) try { done(session?.person || (local ? 'This computer' : 'Owner'), req.said); } catch { /* closing */ } return end.apply(res, a); }; }
@@ -236,6 +258,16 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
       const beat = setInterval(() => write(':\n\n'), 25000);
       return res.on('close', () => { clearInterval(beat); clients.delete(res); if (zip) zip.destroy(); });
     }
+    if (at('GET', '/api/alerts/live')) {
+      let want; try { want = JSON.parse(url.searchParams.get('want') || '{}'); } catch { throw new UserError('That request could not be read.'); }
+      if (lines.size >= 100) throw new UserError('Too many apps are listening.', { status: 503 });
+      const since = Number(url.searchParams.get('since')) || 0, l = { res, sid: session?.id ?? null, kinds: KINDS.filter(k => Array.isArray(want?.kinds) && want.kinds.includes(k)), options: cleanOptions(want?.options) };
+      res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
+      res.write(`${JSON.stringify({ id: Math.max(lastId, Date.now()) })}\n`); // where to go on from
+      if (since) for (const a of lately) if (a.id > since && Date.now() - a.id < 12 * 3600000 && wants(l, a)) tellApp(l, a);
+      lines.add(l); const beat = setInterval(() => { if (res.writableLength > 1e5) res.destroy(); else res.write('\n'); }, 25000);
+      return res.on('close', () => { clearInterval(beat); lines.delete(l); });
+    }
     if (is('GET', 'printers', 'camera')) {
       let frame;
       const next = manager.driver(id).nextFrame(Number(url.searchParams.get('after')) || 0, url.searchParams.has('small') ? 'small' : 'large');
@@ -256,6 +288,11 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
       const body = await manager.layerBytes(id, Number(url.searchParams.get('plate')) || 1, Number(url.searchParams.get('n')) || 0);
       res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'private, max-age=86400' });
       return res.end(body);
+    }
+    if (is('GET', 'files', 'solid')) { // every layer at once, for the 3D view
+      const body = await manager.layerSolid(id, Number(url.searchParams.get('plate')) || 1, Math.max(20000, Math.min(1500000, Number(url.searchParams.get('most')) || 300000))), zip = zips(req);
+      res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'private, max-age=86400', ...(zip && { 'Content-Encoding': 'gzip' }) });
+      return res.end(zip ? await promisify(zlib.gzip)(body, { level: 3 }) : body);
     }
     if (is('GET', 'jobs', 'photo') || is('GET', 'jobs', 'film')) {
       const file = manager.filmFile(id, action === 'photo' ? 'photo.jpg' : 'film.mp4');
@@ -312,7 +349,7 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
     if (is('GET', 'printers', 'activity')) return json(res, 200, { rows: manager.recentActivity(id) });
     if (is('GET', 'printers', 'temps')) return json(res, 200, { rows: manager.recentTemps(id) });
     if (at('GET', '/api/people')) { onlyHere(); return json(res, 200, { people: access.people() }); }
-    if (at('GET', '/api/slice')) return json(res, 200, await manager.sliceChoices(url.searchParams.get('model'), url.searchParams.get('nozzle') || '0.4'));
+    if (at('GET', '/api/slice')) return json(res, 200, await manager.sliceOffer(url.searchParams.get('model'), url.searchParams.get('nozzle') || '0.4'));
     if (is('GET', 'shapes', 'slice')) return json(res, 200, await manager.sliceLook(id));
     if (at('GET', '/api/queue/next')) return json(res, 200, { printers: manager.queuePlan() });
     if (is('GET', 'shapes', 'parts')) { // for the plate editor
@@ -322,6 +359,9 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
     }
     if (at('GET', '/api/desktops')) { onlyHere(); return json(res, 200, { desktops: manager.desktopList(), version: kitVersion() }); }
     if (at('GET', '/api/desktops/kit')) return giveKit(null);
+    if (at('GET', '/api/apps')) return json(res, 200, appsHere());
+    if (at('GET', '/api/two-step')) { const t = access.twoStep(session?.user_id); return json(res, 200, { on: !!t, left: t?.codes.length || 0 }); }
+    if (at('GET', '/api/backups')) { onlyHere(); return json(res, 200, { days: daysKept(manager.dir) }); }
     if (at('GET', '/api/move')) {
       onlyHere();
       res.writeHead(200, { 'Content-Type': 'application/zip', 'Cache-Control': 'no-store', 'Content-Disposition': `attachment; filename="print-bench-${new Date().toISOString().slice(0, 10)}.zip"` });
@@ -369,6 +409,12 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
         qr: phone.on ? await qr(phone.url) : null,
       });
     }
+    if (is('GET', 'printers', 'calibrations')) return json(res, 200, await manager.calibrationsOf(id));
+    if (at('GET', '/api/profiles')) return json(res, 200, { profiles: manager.ownView() });
+    if (at('POST', '/api/profiles')) { // a profile or bundle exported from a slicer
+      const tmp = path.join(manager.dir, 'files', `upload-${randomUUID()}`);
+      try { await pipeline(req, upTo(64e6), fs.createWriteStream(tmp)); return json(res, 200, await manager.importOwn(tmp, url.searchParams.get('name') || '')); } finally { fs.rmSync(tmp, { force: true }); }
+    }
     if (at('POST', '/api/files')) {
       const tmp = path.join(manager.dir, 'files', `upload-${randomUUID()}`);
       try { await pipeline(req, upTo(MAX_UPLOAD), fs.createWriteStream(tmp)); } catch (e) { fs.rmSync(tmp, { force: true }); throw e; }
@@ -386,6 +432,11 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
       for await (const c of req) { n += c.length; if (n > 6e6) throw new UserError('Choose a JPEG or PNG picture of at most 5 MB.', { status: 413 }); parts.push(c); }
       manager.savePhoto(id, Buffer.concat(parts)); return ok();
     }
+    if (is('POST', 'shapes', 'thumb')) { // drawn by the page
+      const parts = []; let n = 0;
+      for await (const c of req) { n += c.length; if (n > 1e6) throw new UserError('That picture is too large.', { status: 413 }); parts.push(c); }
+      manager.pictureShape(id, Buffer.concat(parts)); return ok();
+    }
     if (is('DELETE', 'printers', 'photo')) { manager.dropPhoto(id); return ok(); }
     if (is('DELETE', 'stock')) { manager.deleteStock(id); return ok(); }
     if (is('DELETE', 'wants')) { manager.dropWant(id); return ok(); }
@@ -393,6 +444,8 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
     if (is('DELETE', 'buttons')) { onlyHere(); manager.deleteButton(id); return ok(); }
     if (is('DELETE', 'files')) { manager.deleteFile(id); return ok(); }
     if (is('DELETE', 'slices')) { manager.forgetSlice(id); return ok(); }
+    if (is('DELETE', 'recipes')) { manager.deleteRecipe(id); return ok(); }
+    if (is('DELETE', 'profiles')) { manager.deleteOwn(id); return ok(); }
     if (is('DELETE', 'shapes')) { manager.deleteShape(id); return ok(); }
     if (is('DELETE', 'keys')) { onlyHere(); manager.removeKey(id); return ok(); }
     if (is('DELETE', 'people')) { onlyHere(); const gone = new Set(manager.db.all('SELECT id FROM sessions WHERE user_id = ?', id).map(s => s.id)); access.removePerson(id); dropClients(s => gone.has(s)); return ok(); }
@@ -443,7 +496,9 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
       if (is('POST', 'jobs', 'plan')) { await manager.checkNozzles(id, b); manager.planJob(id, b); who(); return ok(); }
       if (is('POST', 'jobs', 'unplan')) { manager.unplanJob(id); return ok(); }
       if (is('POST', 'shapes')) { manager.editShape(id, b); return ok(); }
-      if (is('POST', 'shapes', 'slice')) return json(res, 200, { id: manager.startSlice(id, b) });
+      if (is('POST', 'shapes', 'slice')) return json(res, 200, { id: await manager.startSlice(id, b) });
+      if (is('POST', 'shapes', 'recipe')) return json(res, 200, { id: await manager.runRecipe(Number(b.recipe), id, Number.isInteger(b.plate) ? b.plate : 1) });
+      if (at('POST', '/api/recipes')) { manager.saveRecipe(b); return ok(); }
       if (is('POST', 'shapes', 'open') && b.desktop) return json(res, 200, { name: await manager.openOnDesktop(Number(b.desktop), id, b.with) });
       if (is('POST', 'shapes', 'open')) { if (!local) throw new UserError('This only works in Print Bench on the PC it runs on.', { status: 403 }); const s = manager.shape(id); return json(res, 200, { name: await launcher.open(b.with, manager.shapePath(id), s.name) }); }
       if (at('POST', '/api/downloads')) { if (!local) throw new UserError('You can only change this in Print Bench on the PC it runs on.', { status: 403 }); manager.watchDownloads(!!b.on, Date.now(), { move: typeof b.move === 'boolean' ? b.move : undefined, all: b.all === true }); return ok(); }
@@ -468,6 +523,19 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
         onlyHere();
         const gone = id ? new Set(manager.db.all('SELECT id FROM sessions WHERE user_id = ?', id).map(s => s.id)) : new Set();
         await access.savePerson(b, id ?? undefined); dropClients(s => gone.has(s)); return ok();
+      }
+      if (/^\/api\/two-step\/(start|on|off)$/.test(pathname) && method === 'POST') { // each person sets up their own
+        const who = session?.user_id ?? null; if (!who) onlyHere();
+        if (!access.hasPassword) throw new UserError('Set a password first.');
+        if (pathname.endsWith('/on')) return json(res, 200, { codes: access.finishTwoStep(who, b.code) });
+        if (!local) await access.ownCheck(who, b.password);
+        if (pathname.endsWith('/off')) { access.keepTwoStep(who, null); return ok(); }
+        const { secret, link } = access.startTwoStep(who, session?.person || 'Owner'); return json(res, 200, { secret, qr: await qr(link) });
+      }
+      if (at('POST', '/api/backups/back')) {
+        onlyHere(); if (web) await access.check(b.password);
+        if (manager.busy.size) throw new UserError('Wait until the file has finished sending to the printer.', { status: 409 });
+        backToDay(String(b.day), manager.dir, manager.db); ok(); setTimeout(restart, 500); return;
       }
       if (at('POST', '/api/password') && session?.user_id) { await access.ownPassword(session, b.current, b.password); const left = new Set(access.sessions().map(s => s.id)); dropClients(s => !left.has(s)); return ok(); }
       if (at('POST', '/api/projects')) return json(res, 200, { id: manager.saveProject(b) });
@@ -498,6 +566,7 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
       if (at('POST', '/api/care')) { manager.saveCare(b); return ok(); }
       if (is('POST', 'care')) { manager.saveCare(b, id); return ok(); }
       if (is('POST', 'care', 'done')) { manager.careDone(id, b.note, b.part); return ok(); }
+      if (is('POST', 'hooks', 'when')) { onlyHere(); hooks.change(id, b); return ok(); }
       if (at('POST', '/api/hooks')) { onlyHere(); await hooks.add(b); return ok(); }
       if (is('POST', 'hooks', 'test')) { onlyHere(); await hooks.test(id); return ok(); }
       if (is('POST', 'jobs', 'move')) { manager.moveJob(id, b.dir); return ok(); }
@@ -570,10 +639,13 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
       if (is('POST', 'buttons')) { onlyHere(); manager.saveButton(b, id); return ok(); }
       if (is('POST', 'spools', 'weigh')) { manager.weighSpool(id, b.scale, b.empty); return ok(); }
       if (is('POST', 'spools', 'dried')) { manager.driedSpool(id, b.done !== false); return ok(); }
+      if (at('POST', '/api/places')) return json(res, 200, { count: manager.renamePlace(b.from, b.to) });
+      if (at('POST', '/api/spools/import')) return json(res, 200, { count: manager.importSpools(b.rows) });
       if (at('POST', '/api/spools')) { manager.addSpools(b); return ok(); }
       if (is('POST', 'spools')) { manager.saveSpool(b, id); return ok(); }
       if (at('POST', '/api/alerts')) { push.subscribe(b.sub, b.kinds, session?.id ?? null, b.options); return ok(); }
       if (at('POST', '/api/alerts/off')) { push.unsubscribe(b.endpoint); return ok(); }
+      if (at('POST', '/api/alerts/test') && b.app) { alertApps('test', 'Alerts are working', 'You will hear from Print Bench here.', null, { sid: session?.id ?? null }); return ok(); }
       if (at('POST', '/api/alerts/test')) { await push.send('test', 'Alerts are working', 'You will hear from Print Bench here.', null, String(b.endpoint)); return ok(); }
       if (at('POST', '/api/signout') && session) {
         access.signOut(session.id); dropClients(s => s === session.id);
@@ -595,7 +667,7 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
     if (res.headersSent) return res.destroy();
     const mine = e instanceof UserError;
     if (!mine) console.error(e.message);
-    json(res, mine ? e.status : 502, { error: e.message, confirm: e.confirm, link: e.link, command: e.command });
+    json(res, mine ? e.status : 502, { error: e.message, confirm: e.confirm, link: e.link, command: e.command, second: e.second });
   }));
   return { local: serve('local'), remote: serve('remote'), web: serve('web'), access, push, home };
 }

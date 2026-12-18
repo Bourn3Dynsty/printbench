@@ -12,6 +12,12 @@ export const WORLD = /makerworld\.com\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?models\/(\d{
 /** Uploads one file the way the Add files button does, and returns what Print Bench made of it. */
 export const upload = (file, name) => api('POST', `/api/files?name=${encodeURIComponent(name)}`, file);
 
+/** The app on Windows or Android sent a file, or was given a link by another app. */
+export function fromApp(x) {
+  if (x.error) return toast(x.error);
+  if (x.added) { toast('File added'); return runs() && x.alone !== false ? printArrived(x.added) : app.go('files'); }
+  if (x.text) return takeWords(String(x.text), String(x.title || ''));
+}
 export async function takeShared() {
   let box;
   try { box = await caches.open('shared'); } catch { return; }
@@ -34,7 +40,10 @@ export async function takeShared() {
     if (n) { toast(n === 1 ? 'File added' : `${n} files added`); app.go('files'); }
     return;
   }
-  const words = [url, text, title].filter(Boolean).join(' '), world = WORLD.exec(words);
+  return takeWords([url, text, title].filter(Boolean).join(' '), title);
+}
+function takeWords(words, title) {
+  const world = WORLD.exec(words);
   if (world) return openModel({ id: Number(world[1]), profile: Number(/profileId[-=](\d{1,12})/i.exec(words)?.[1]) || 0, title: title || 'MakerWorld model' });
   const link = /https?:\/\/\S+/i.exec(words)?.[0];
   if (link) return printFromLink(link);

@@ -3,8 +3,10 @@ import { h, api, open, show, dialog, field, select, toast } from './ui.js';
 import { app, time, grams, icon, iconButton, thumb, isFree, stateOf } from './common.js';
 import { fitting } from './queue.js';
 import { startDialog, queueDialog } from './jobs.js';
-import { layerDialog } from './viewer.js';
+import { layerDialog, layerView } from './viewer.js';
+import { modelView, PLATES } from './stage.js';
 import { pickFilament } from './match.js';
+import { saveRecipe } from './recipes.js';
 
 /** The editor reads STL, OBJ and 3MF itself, so it works on any device. */
 export const canArrange = s => /\.(stl|obj|3mf)$/i.test(s.name);
@@ -19,7 +21,9 @@ function noSlicer() {
     h('ul', { class: 'plain' }, h('li', null, app.me.web ? 'Connect your main PC under Settings, Your desktop. It slices whenever it is on.' : 'Install them on this PC.'), app.me.web && h('li', null, 'Or slice on the server, so your PC can stay off: on the server, in the Print Bench folder, run ', h('code', null, 'git pull'), ' and then ', h('code', null, 'docker compose --profile slicer up -d --build'), '. The first start downloads about 330 MB, and the server slicer shows up here a minute later. Use that same command for updates from then on.'))), h('button', { class: 'primary', onclick: () => dialog.close() }, 'Close'));
 }
 
-/** then: 'print' opens the print sheet when it is sliced, 'queue' adds it to the queue. laid: what the plate editor laid out, for one kind of printer. */
+/** Your own profiles go on top, then what the slicer comes with. mineFirst() makes the choices.
+ *  then: 'print' opens the print sheet when it is sliced, 'queue' adds it to the queue. laid: what the plate editor laid out, for one kind of printer. */
+const mineFirst = (own, list) => { const all = list.map(x => h('option', { value: x.name }, x.label)); return own?.length ? [h('optgroup', { label: 'Yours' }, own.map(x => h('option', { value: x.name }, x.label))), h('optgroup', { label: 'From the slicer' }, all)] : all; };
 export async function sliceDialog(s, printerId, then = 'print', laid = null) {
   const list = usable().filter(p => !laid || p.model === laid.model);
   if (!list.length) return app.data.printers.length ? noSlicer() : toast('Add a printer first.');
@@ -27,6 +31,8 @@ export async function sliceDialog(s, printerId, then = 'print', laid = null) {
   const was = remember('last') || {}, num = (name, v, min, max) => h('input', { name, type: 'number', min: String(min), max: String(max), value: String(v), required: true, inputmode: 'numeric' });
   const first = list.find(p => p.id === printerId) || list.find(p => p.id === was.printerId) || list.find(p => isFree(p.status)) || list[0];
   const where = select('printerId', list.map(p => [p.id, p.name]), first.id), nozzle = select('nozzle', [['0.4', '0.4 mm']], '0.4'), quality = h('select', { name: 'quality', required: true }), box = h('div', { class: 'stack' }), by = h('p', { class: 'dim small' });
+  const shape = !laid && canArrange(s) ? modelView(s, { area: PLATES[first.model], small: true, ...(look.colors.length && { colors: look.colors.map(c => c.color) }) }) : null;
+  const tints = [], tint = (i, c) => { tints[i] = c; shape?.set({ colors: tints.map(x => x || '#808080') }); };
   let choices = null, turn = 0;
   const printer = () => app.data.printers.find(p => p.id === +where.value), sizeOf = p => { const n = [...new Set((p.status.hotends || []).map(x => String(x.size)))]; return n.length === 1 && ['0.2', '0.4', '0.6', '0.8'].includes(n[0]) ? n[0] : '0.4'; };
   const parts = look.colors.length ? look.colors : [{ color: null, type: '' }];
@@ -35,8 +41,8 @@ export async function sliceDialog(s, printerId, then = 'print', laid = null) {
     return parts.map((c, i) => {
       const best = c.color ? [...slots].sort((a, b) => far(c.color, a.color) - far(c.color, b.color))[0] : slots.find(x => x.loaded) || slots[0];
       const spool = select(`slot${i}`, [...slots.map(x => [String(x.id), `${x.label}: ${!x.name ? x.type : x.name.toUpperCase().includes(x.type.toUpperCase()) ? x.name : `${x.name} ${x.type}`}`]), ['', slots.length ? 'Another filament' : 'No filament reported']], best ? String(best.id) : '');
-      const kind = h('select', { name: `kind${i}`, required: true }, h('option', { value: '' }, 'Choose…'), choices.filaments.map(f => h('option', { value: f.name }, f.label))), dot = h('span', { class: 'dot' });
-      const set = () => { const x = slots.find(y => String(y.id) === spool.value); kind.value = pickFilament(x, choices.filaments)?.name || ''; dot.style.setProperty('--c', x?.color || c.color || '#808080'); };
+      const kind = h('select', { name: `kind${i}`, required: true }, h('option', { value: '' }, 'Choose…'), mineFirst(choices.own?.filaments, choices.filaments)), dot = h('span', { class: 'dot' });
+      const set = () => { const x = slots.find(y => String(y.id) === spool.value); kind.value = pickFilament(x, choices.filaments)?.name || ''; dot.style.setProperty('--c', x?.color || c.color || '#808080'); tint(i, x?.color || c.color); };
       spool.addEventListener('change', set); set();
       return h('div', { class: 'pair' }, field(h('span', null, c.color ? [h('span', { class: 'dot', color: c.color }), ` Color ${i + 1} prints with`] : [dot, ' Print with']), spool), field('Filament settings', kind));
     });
@@ -45,11 +51,11 @@ export async function sliceDialog(s, printerId, then = 'print', laid = null) {
     const mine = ++turn; submit.disabled = true; by.textContent = 'Reading the slicer\'s settings…'; quality.replaceChildren(); box.replaceChildren();
     try { const c = await api('GET', `/api/slice?model=${printer().model}&nozzle=${nozzle.value}`); if (mine !== turn) return; choices = c; } catch (e) { if (mine === turn) { by.textContent = e.message; } return; }
     const now = nozzle.value; nozzle.replaceChildren(...choices.nozzles.map(n => h('option', { value: n }, `${n} mm`))); nozzle.value = now;
-    quality.replaceChildren(...choices.qualities.map(q => h('option', { value: q.name }, q.label)));
-    quality.value = (choices.qualities.find(q => q.name === was.quality) || choices.qualities.find(q => q.usual) || choices.qualities.find(q => /^0\.20mm Standard/.test(q.label)) || choices.qualities[0])?.name || '';
-    box.replaceChildren(...rows()); by.textContent = `${choices.slicer} does the slicing on ${placed(choices.where)}, with its own settings for this printer.`; submit.disabled = false;
+    quality.replaceChildren(...mineFirst(choices.own?.qualities, choices.qualities));
+    quality.value = ([...choices.own?.qualities || [], ...choices.qualities].find(q => q.name === was.quality) || choices.qualities.find(q => q.usual) || choices.qualities.find(q => /^0\.20mm Standard/.test(q.label)) || choices.qualities[0])?.name || '';
+    bring(); box.replaceChildren(...rows()); if (choices.area) shape?.set({ area: { ...choices.area, height: choices.area.height || PLATES[printer().model]?.height } }); by.textContent = `${choices.slicer} does the slicing on ${placed(choices.where)}, with its own settings for this printer.`; submit.disabled = false;
   };
-  const { submit } = open(laid ? `Slice ${s.name} as laid out` : `Slice ${s.name}`, [
+  const { submit } = open(laid ? `Slice ${s.name} as laid out` : `Slice ${s.name}`, [shape?.el,
     h('div', { class: 'pair' }, field('Printer', where), field('Nozzle', nozzle)), field('Quality', quality), box,
     h('div', { class: 'pair' }, field('Supports', select('support', [['none', 'None'], ['tree', 'Tree'], ['normal', 'Normal']], 'none'), 'Needed under parts that hang in the air.'), field('Infill (%)', num('infill', was.infill ?? 15, 0, 100))),
     laid ? h('p', { class: 'dim small' }, `${laid.layout.length} ${laid.layout.length === 1 ? 'part' : 'parts'}, where you put ${laid.layout.length === 1 ? 'it' : 'them'} on the plate.`)
@@ -61,15 +67,26 @@ export async function sliceDialog(s, printerId, then = 'print', laid = null) {
     h('label', { class: 'switch' }, h('input', { type: 'checkbox', name: 'go', checked: then === 'queue' || was.go !== false }), then === 'queue' ? h('span', { class: 'grow' }, 'Add to the queue when it is sliced', h('small', { class: 'dim' }, 'Asks which printer, how many copies and by when, as soon as the file is ready.')) : h('span', { class: 'grow' }, 'Print when it is sliced', h('small', { class: 'dim' }, 'Opens the print sheet as soon as the file is ready.'))),
     by,
   ], 'Slice', async d => {
-    const p = printer(), slots = p.status.slots || [];
-    const filaments = parts.map((c, i) => { const x = d.get(`slot${i}`) === '' ? null : slots.find(y => String(y.id) === d.get(`slot${i}`)); return { name: d.get(`kind${i}`), color: x?.color || c.color || '#808080', ...(x && { slot: x.id }) }; });
-    const b = { printerId: p.id, nozzle: d.get('nozzle'), quality: d.get('quality'), support: d.get('support'), infill: +d.get('infill'), copies: laid ? 1 : +d.get('copies'), scale: laid ? 100 : +d.get('scale'), walls: +d.get('walls'), brim: d.get('brim'), bed: d.get('bed'), turn: !!d.get('turn'), plate: laid?.plate || +(d.get('plate') || 1), filaments, ...(laid && { layout: laid.layout }) };
-    const { id } = await api('POST', `/api/shapes/${s.id}/slice`, b);
+    const b = chosen(d), p = printer();
+    const { id } = await api('POST', `/api/shapes/${s.id}/slice`, { ...b, ...(laid && { layout: laid.layout }) });
     laid?.started();
     remember('last', { printerId: p.id, quality: b.quality, infill: b.infill, walls: b.walls, bed: b.bed, go: then === 'queue' ? was.go : !!d.get('go') });
     setTimeout(() => waitDialog(id, s.name, d.get('go') ? then : false)); // once this dialog has closed
-  });
-  where.addEventListener('change', () => { const n = sizeOf(printer()); if (![...nozzle.options].some(o => o.value === n)) nozzle.append(h('option', { value: n }, `${n} mm`)); nozzle.value = n; load(); });
+  }, !laid && h('button', { type: 'button', onclick: e => { const f = e.currentTarget.form; if (f.reportValidity() && choices) saveRecipe(chosen(new FormData(f))); } }, 'Save as recipe'));
+  function chosen(d) {
+    const p = printer(), slots = p.status.slots || [];
+    const filaments = parts.map((c, i) => { const x = d.get(`slot${i}`) === '' ? null : slots.find(y => String(y.id) === d.get(`slot${i}`)); return { name: d.get(`kind${i}`), color: x?.color || c.color || '#808080', ...(x && { slot: x.id }) }; });
+    return { printerId: p.id, nozzle: d.get('nozzle'), quality: d.get('quality'), support: d.get('support'), infill: +d.get('infill'), copies: laid ? 1 : +d.get('copies'), scale: laid ? 100 : +d.get('scale'), walls: +d.get('walls'), brim: d.get('brim'), bed: d.get('bed'), turn: !!d.get('turn'), plate: laid?.plate || +(d.get('plate') || 1), filaments };
+  }
+  // One of your own qualities brings its own infill, walls and supports along. They can still be changed.
+  function bring() { const q = choices?.own?.qualities.find(x => x.name === quality.value), f = quality.form.elements; for (const [k, v] of Object.entries(q?.set || {})) if (v !== undefined) f[k].value = String(v); }
+  quality.addEventListener('change', bring);
+  if (shape) { // the picture follows what is chosen
+    const form = dialog.querySelector('form');
+    form.addEventListener('input', e => { const v = +e.target.value; if (e.target.name === 'scale' && v >= 10 && v <= 1000) shape.set({ scale: v / 100 }); if (e.target.name === 'copies' && v >= 1 && v <= 50) shape.set({ copies: Math.round(v) }); if (e.target.name === 'plate') shape.load(v); });
+    dialog.className = 'slicing two';
+  }
+  where.addEventListener('change', () => { if (PLATES[printer().model]) shape?.set({ area: PLATES[printer().model] }); const n = sizeOf(printer()); if (![...nozzle.options].some(o => o.value === n)) nozzle.append(h('option', { value: n }, `${n} mm`)); nozzle.value = n; load(); });
   nozzle.addEventListener('change', load);
   where.dispatchEvent(new Event('change'));
 }
@@ -93,7 +110,8 @@ export function waitDialog(id, name, go = false) {
     if (go && pr) return printNow(f, pl.index, pr); // straight on to the print sheet, as asked
     title.textContent = 'Ready to print';
     box.replaceChildren(h('div', { class: 'now' }, thumb(f.id, pl.index, pl.thumb), h('div', null, h('h3', null, f.name), h('p', { class: 'dim num', role: 'status' }, [pl.seconds && `about ${time(pl.seconds)}`, pl.grams && grams(pl.grams)].filter(Boolean).join(', ')))),
-      h('p', { class: 'dim small' }, 'Look at the layers before the first print of a model, and stay with the printer for the first layer.'), h('div', null, h('button', { onclick: () => layerDialog(f, pl.index) }, h('span', { class: 'row' }, icon('layers'), 'See the layers'))));
+      layerView(f, pl.index, { small: true }), h('div', { class: 'row between wrap' }, h('p', { class: 'dim small' }, 'Look through the layers before the first print of a model, and stay with the printer for the first layer.'), h('button', { onclick: () => layerDialog(f, pl.index) }, h('span', { class: 'row' }, icon('layers'), 'Larger'))));
+    dialog.className = 'slicing';
     end.prepend(h('button', { onclick: () => queueDialog(f) }, 'Add to queue'));
     if (pr) end.append(h('button', { class: 'primary', onclick: () => printNow(f, pl.index, pr) }, `Print on ${pr.name}`));
   }, 400);
@@ -122,5 +140,5 @@ export async function printNow(f, plate, p) {
 }
 
 /** What is being sliced, at the top of Files. */
-export const sliceStrip = () => app.data.slices.length > 0 && h('section', { class: 'panel', 'aria-label': 'Slicing' }, h('ul', { class: 'tapes' }, app.data.slices.map(s => h('li', { class: 'row' }, h('div', { class: 'grow' }, h('p', { class: 'clip' }, s.name), h('p', { class: s.state === 'failed' ? 'due small' : 'dim small' }, s.state === 'busy' ? `Slicing on ${placed(s.where)}…` : s.state === 'done' ? 'Sliced' : s.error)),
+export const sliceStrip = () => app.data.slices.length > 0 && h('section', { class: 'panel', 'aria-label': 'Slicing' }, h('ul', { class: 'tapes' }, app.data.slices.map(s => h('li', { class: 'row' }, h('div', { class: 'grow' }, h('p', { class: 'clip' }, s.name), h('p', { class: s.state === 'failed' ? 'due small' : 'dim small' }, s.state === 'busy' ? `Slicing on ${placed(s.where)}${s.recipe ? `, with ${s.recipe}` : ''}…` : s.state === 'done' ? 'Sliced' : s.error)),
   s.state === 'done' && h('button', { onclick: () => waitDialog(s.id, s.name) }, 'Open'), s.state !== 'busy' && iconButton('close', `Dismiss ${s.name}`, () => api('DELETE', `/api/slices/${s.id}`).catch(e => toast(e.message)), { small: true })))));

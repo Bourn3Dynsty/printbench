@@ -8,6 +8,7 @@ import { spoolArt } from './art.js';
 import { money } from './cost.js';
 import { buyAgain, orderOnAmazon } from './buy.js';
 import { spoolmanPanel } from './spoolman.js';
+import { placesDialog } from './spoollist.js';
 
 const read = (k, d) => { try { return localStorage.getItem(k) || d; } catch { return d; } };
 const keep = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private window */ } };
@@ -161,6 +162,6 @@ export function filamentPage() {
   draw();
   return [spoolmanPanel(), loadedPanel(), followPanel(), h('div', { class: 'find full' }, icon('search'), h('input', { type: 'search', 'aria-label': 'Search spools', placeholder: 'Search materials, colors or places', value: view.q, autocomplete: 'off', oninput: e => { view.q = e.target.value; draw(); } })),
     h('div', { class: 'row toolbar filters' }, select('sort', [['new', 'Newest'], ['name', 'Name'], ['low', 'Least left']], view.sort, { 'aria-label': 'Order', class: 'bytag', onchange: e => { view.sort = e.target.value; keep('spoolsort', view.sort); draw(); } }), select('where', [['', 'All places'], ...places.map(p => [p, p])], view.where, { 'aria-label': 'Place', class: 'bytag', onchange: e => { view.where = e.target.value; draw(); } }), h('span', { class: 'grow' }),
-      choices('View', [['groups', [icon('layers'), h('span', { class: 'sr' }, 'Grouped')]], ['spools', [icon('all'), h('span', { class: 'sr' }, 'Every spool')]], ['table', [icon('list'), h('span', { class: 'sr' }, 'Table')]]], view.as, v => { view.as = v; view.group = ''; keep('spoolview', v); app.render(true); }, 'choices dark'), h('button', { onclick: receive }, 'Filament received')),
+      choices('View', [['groups', [icon('layers'), h('span', { class: 'sr' }, 'Grouped')]], ['spools', [icon('all'), h('span', { class: 'sr' }, 'Every spool')]], ['table', [icon('list'), h('span', { class: 'sr' }, 'Table')]]], view.as, v => { view.as = v; view.group = ''; keep('spoolview', v); app.render(true); }, 'choices dark'), iconButton('projects', 'Shelves, boxes and the whole list', () => placesDialog(p => { Object.assign(view, { q: '', brand: '', kind: '', where: p, low: false, group: '' }); app.render(true); })), h('button', { onclick: receive }, 'Filament received')),
     top, brands, kinds, head, grid].filter(Boolean);
 }

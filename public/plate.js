@@ -2,29 +2,12 @@
 // put a face down, size them, add copies, then slice exactly that. Works with a mouse and with fingers.
 import { h, api, toast } from './ui.js';
 import { app, icon, iconButton } from './common.js';
+import { PLATES, css, partsOf, bedOf, shapeOf, seen } from './stage.js';
 
 const GAP = 5; // mm between parts when they are laid out
-// Used until the slicer says how large the plate is.
-const PLATES = { u1: { x0: 0, y0: 0, x1: 270, y1: 270, height: 270 }, x1c: { x0: 0, y0: 0, x1: 256, y1: 256, height: 250 }, h2c: { x0: 0, y0: 0, x1: 325, y1: 320, height: 325 }, h3c: { x0: 0, y0: 0, x1: 325, y1: 320, height: 325 } };
 const saved = key => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
 const keep = (key, v) => { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* private window */ } };
-/** A color of the page's look, as plain rgb(): the look's colors switch with light and dark. */
-const css = name => { const probe = h('i', { hidden: true, style: `color: var(${name})` }); document.body.append(probe); const c = getComputedStyle(probe).color; probe.remove(); return /^rgba?\(/.test(c) ? c.replace(/^rgba\(([^,]+,[^,]+,[^,]+),[^)]*\)/, 'rgb($1)') : '#888888'; };
 const round = (n, d = 1) => Math.round(n * 10 ** d) / 10 ** d;
-
-/** Reads the parts the server sends: a short header, then each part's corners and triangles. */
-async function partsOf(s, plate) {
-  const r = await fetch(`/api/shapes/${s.id}/parts?plate=${plate}`).catch(() => null);
-  if (!r) throw new Error("Can't reach Print Bench.");
-  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'The model could not be read.');
-  const buf = await r.arrayBuffer(), n = new DataView(buf).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n)).trim());
-  let at = 4 + n;
-  return head.parts.map(p => {
-    const verts = new Float32Array(buf, at, p.verts * 3); at += p.verts * 12;
-    const tris = new Uint32Array(buf, at, p.tris * 3); at += p.tris * 12;
-    return { ...p, verts, tris };
-  });
-}
 
 export async function plateEditor(s, { printerId } = {}) {
   const [T, look] = await Promise.all([import('./three.js'), /\.3mf$/i.test(s.name) ? api('GET', `/api/shapes/${s.id}/slice`).catch(() => ({ plates: 1 })) : { plates: 1 }]), plates = look.plates || 1;
@@ -57,13 +40,14 @@ export async function plateEditor(s, { printerId } = {}) {
   // ---- the 3D scene. Z is up, as on the printer; millimeters throughout.
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true }); // the page's own background shows through
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-  const scene = new T.Scene(), camera = new T.PerspectiveCamera(40, 1, 1, 5000), lamp = new T.DirectionalLight(0xffffff, 1.6);
+  const scene = new T.Scene(), camera = new T.PerspectiveCamera(40, 1, 2, 5000), lamp = new T.DirectionalLight(0xffffff, 2.1);
   camera.up.set(0, 0, 1); camera.add(lamp); lamp.position.set(-0.4, 0.6, 1);
-  scene.add(camera, new T.HemisphereLight(0xffffff, 0x6b7280, 1.4));
+  scene.add(camera, new T.HemisphereLight(0xffffff, 0x5b6472, 1.25));
   const bedGroup = new T.Group(), shown = new T.Group(); scene.add(bedGroup, shown);
+  const rim = new T.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.3 });
   const orbit = { theta: -Math.PI / 2, phi: 0.95, r: 500, target: new T.Vector3() };
   const ray = new T.Raycaster(), floor = new T.Plane(new T.Vector3(0, 0, 1), 0);
-  const colors = () => ({ part: css('--dim'), chosen: css('--accent'), bad: css('--bad'), bed: css('--panel'), line: css('--line'), mark: css('--dim') });
+  const colors = () => ({ part: css('--part3'), chosen: css('--accent'), bad: css('--bad') });
 
   const draw = () => { if (!frame) frame = requestAnimationFrame(() => { frame = 0; place(); renderer.render(scene, camera); }); };
   const place = () => {
@@ -73,7 +57,7 @@ export async function plateEditor(s, { printerId } = {}) {
   };
   const fit = new ResizeObserver(() => { const { width, height } = canvas.getBoundingClientRect(); if (!width || !height) return; renderer.setSize(width, height, false); camera.aspect = width / height; camera.updateProjectionMatrix(); draw(); });
   fit.observe(canvas);
-  const stop = () => { fit.disconnect(); cancelAnimationFrame(frame); for (const p of parts) p.geo?.dispose(); renderer.dispose(); renderer.forceContextLoss(); };
+  const stop = () => { fit.disconnect(); cancelAnimationFrame(frame); for (const p of parts) { p.geo?.dispose(); p.rim && p.rim.dispose(); }; renderer.dispose(); renderer.forceContextLoss(); };
 
   /** The plate of the chosen printer: its surface, a 10 mm grid and the edge of what it can print. */
   function bed() {
@@ -84,17 +68,9 @@ export async function plateEditor(s, { printerId } = {}) {
     build();
   }
   function build() {
-    const c = colors(), { x0, y0, x1, y1, height } = area, w = x1 - x0, d = y1 - y0;
-    for (const o of [...bedGroup.children]) { o.geometry.dispose(); bedGroup.remove(o); }
-    const top = new T.Mesh(new T.PlaneGeometry(w, d), new T.MeshBasicMaterial({ color: c.bed }));
-    top.position.set(x0 + w / 2, y0 + d / 2, -0.05);
-    const lines = (pts, color, opacity = 1) => new T.LineSegments(new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute(pts, 3)), new T.LineBasicMaterial({ color, transparent: opacity < 1, opacity }));
-    const grid = [], major = [];
-    for (let x = Math.ceil(x0 / 10) * 10; x <= x1; x += 10) (x % 50 ? grid : major).push(x, y0, 0, x, y1, 0);
-    for (let y = Math.ceil(y0 / 10) * 10; y <= y1; y += 10) (y % 50 ? grid : major).push(x0, y, 0, x1, y, 0);
-    const box = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], edge = [];
-    box.forEach(([a, b], i) => { const [p, q] = box[(i + 1) % 4]; edge.push(a, b, 0, p, q, 0, a, b, height, p, q, height, a, b, 0, a, b, height); });
-    bedGroup.add(top, lines(grid, c.line, 0.7), lines(major, c.mark, 0.5), lines(edge, c.mark, 0.18));
+    bedGroup.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); });
+    for (const o of [...bedGroup.children]) bedGroup.remove(o);
+    bedGroup.add(bedOf(T, area));
     if (check().off && !touched) arrange(true); // the slicer's plate can be a little smaller than the one guessed
     draw();
   }
@@ -125,9 +101,11 @@ export async function plateEditor(s, { printerId } = {}) {
   }
   function make(part, from = {}) {
     const p = parts[part];
-    p.geo ??= new T.BufferGeometry().setAttribute('position', new T.BufferAttribute(p.verts, 3)).setIndex(new T.BufferAttribute(p.tris, 1));
-    const mesh = new T.Mesh(p.geo, new T.MeshStandardMaterial({ color: colors().part, flatShading: true, roughness: 0.75, metalness: 0 }));
+    p.geo ??= shapeOf(T, p);
+    p.rim ??= p.tris.length < 270000 && new T.EdgesGeometry(p.geo, 32);
+    const mesh = new T.Mesh(p.geo, Array.from({ length: 16 }, () => new T.MeshStandardMaterial({ flatShading: true, roughness: 0.65, metalness: 0 })));
     mesh.matrixAutoUpdate = false;
+    if (p.rim) mesh.add(new T.LineSegments(p.rim, rim)); // its edges, so it reads as a solid
     const it = { part, turn: 0, size: 1, x: 0, y: 0, ...from, flat: from.flat ? from.flat.clone() : new T.Matrix3(), mesh };
     mesh.userData.it = it; shown.add(mesh);
     reach(it); move(it);
@@ -141,7 +119,7 @@ export async function plateEditor(s, { printerId } = {}) {
     move(it);
     return it;
   }
-  const remove = it => { shown.remove(it.mesh); it.mesh.material.dispose(); items = items.filter(x => x !== it); if (chosen === it) chosen = null; };
+  const remove = it => { shown.remove(it.mesh); it.mesh.material.forEach(m => m.dispose()); items = items.filter(x => x !== it); if (chosen === it) chosen = null; };
 
   // ---- what is wrong with the layout
   function check() {
@@ -156,7 +134,9 @@ export async function plateEditor(s, { printerId } = {}) {
         if (b.x0 < o.x1 - 0.2 && o.x0 < b.x1 - 0.2 && b.y0 < o.y1 - 0.2 && o.y0 < b.y1 - 0.2) { bad.add(it); bad.add(items[j]); says.push(`${label(it)} and ${label(items[j])} may touch.`); }
       }
     });
-    for (const it of items) it.mesh.material.color.set(bad.has(it) ? c.bad : it === chosen ? c.chosen : c.part);
+    // In the colors of the file. The chosen part glows a little, and one that is in the way is red.
+    const own = (look.colors || []).map(x => seen(x.color));
+    for (const it of items) it.mesh.material.forEach((m, i) => { m.color.set(bad.has(it) ? c.bad : own[i] || (it === chosen ? c.chosen : c.part)); m.emissive.set(it === chosen ? c.chosen : '#000000'); m.emissiveIntensity = own.length ? 0.35 : 0.12; });
     const off = says.some(x => /not fully|taller/.test(x));
     note.className = `small ${says.length ? 'warn-text' : 'dim'}`;
     note.textContent = says.length ? `${says.slice(0, 2).join(' ')}${says.length > 2 ? ` And ${says.length - 2} more.` : ''}` : `${items.length} ${items.length === 1 ? 'part' : 'parts'} on ${printer.name}'s plate. Ready to slice.`;
@@ -306,7 +286,7 @@ export async function plateEditor(s, { printerId } = {}) {
   async function load(n) {
     plate = n; note.textContent = 'Reading the model…'; slice.disabled = true;
     for (const it of [...items]) remove(it);
-    for (const p of parts) p.geo?.dispose();
+    for (const p of parts) { p.geo?.dispose(); p.rim && p.rim.dispose(); };
     try { parts = await partsOf(s, plate); } catch (e) { note.textContent = e.message; return; }
     const mine = saved(`plate-${s.id}`);
     if (mine?.plate === plate && mine.parts === parts.length && mine.items?.length) {

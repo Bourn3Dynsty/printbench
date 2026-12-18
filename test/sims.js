@@ -75,6 +75,7 @@ export async function bambuSim({ serial, secret, frame, uploads, mqttPort = 0, f
     const [type, c] = Object.entries(msg)[0];
     sim.commands.push(c);
     const extra = c.command === 'get_auto_nozzle_mapping' ? (sim.nozzles || (x => chooseNozzles(sim.state, x)))(c) : {};
+    if (c.command === 'extrusion_cali_get') return report({ command: c.command, sequence_id: c.sequence_id, nozzle_diameter: c.nozzle_diameter, filaments: sim.cali || [] }); // like the real one: no result
     if (extra === null) return; // a printer that never answers
     const reply = { ...c, ...extra, ...(sim.refuse ? { result: 'failed', reason: sim.refuse } : { result: 'success' }) };
     broker.publish({ topic: `device/${serial}/report`, payload: JSON.stringify({ [type]: reply }), qos: 0 }, () => {});
@@ -231,10 +232,14 @@ export function paths({ layers = 60, cx = 128, cy = 128, r = 32, tools = [0], tu
 }
 
 // ---- sample files, laid out the way the slicers write them
-export function make3mf(path, { model = 'Bambu Lab X1 Carbon', sliced = true, plates, thumb = PNG, gcode } = {}) { // an unsliced one only has a picture
+export function make3mf(path, { model = 'Bambu Lab X1 Carbon', sliced = true, plates, thumb = PNG, gcode, shape } = {}) { // an unsliced one only has a picture
   plates ??= [{ filaments: [{ id: 1, type: 'PLA', color: '#1F6FEB', g: 20 }, { id: 3, type: 'PETG', color: '#E4572E', g: 10 }] }];
   const zip = new yazl.ZipFile(), add = (n, v) => zip.addBuffer(Buffer.from(v), n);
-  add('3D/3dmodel.model', '<model/>');
+  add('3D/3dmodel.model', shape?.model || '<model/>'); if (shape) {
+    add('Metadata/model_settings.config', shape.settings);
+    add('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>');
+    add('_rels/.rels', '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>');
+  }
   add('Metadata/project_settings.config', JSON.stringify({ printer_model: model, filament_colour: ['#1F6FEB', '#FFFFFF', '#E4572E', '#000000'] }));
   if (sliced) {
     add('Metadata/slice_info.config', `<?xml version="1.0"?>\n<config>${plates.map((p, i) => `<plate>
@@ -245,7 +250,7 @@ export function make3mf(path, { model = 'Bambu Lab X1 Carbon', sliced = true, pl
       ${p.filaments.map(f => `<filament id="${f.id}" tray_info_idx="GFA00" type="${f.type}" color="${f.color}" used_m="1" used_g="${f.g}"${f.groups ? ` group_id="${f.groups}"` : ''}/>`).join('')}</plate>`).join('')}</config>`);
     plates.forEach((_, i) => { add(`Metadata/plate_${i + 1}.gcode`, gcode || 'G28\n'.repeat(50000)); add(`Metadata/plate_${i + 1}.png`, thumb); });
   }
-  else add('Metadata/plate_1.png', thumb);
+  else if (thumb) add('Metadata/plate_1.png', thumb);
   zip.end();
   return new Promise((ok, no) => zip.outputStream.pipe(fs.createWriteStream(path)).on('close', ok).on('error', no));
 }

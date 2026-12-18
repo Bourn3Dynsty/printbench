@@ -975,7 +975,14 @@ test('layers: reads paths, arcs, filaments and line types, and leaves out the pr
   const raw = await fetch(`${base}/api/files/${id}/layer?plate=1&n=3`); assert.equal((await raw.arrayBuffer()).byteLength, ix.layers[3].size);
   assert.equal((await api('GET', `/api/files/${id}/layer?plate=1&n=99`)).status, 404);
   assert.equal((await api('GET', `/api/files/${id}/layers?plate=5`)).status, 404);
-  await api('DELETE', `/api/files/${id}`);
+  // The whole print at once, for the 3D view: all of it when it is small, the outside only when it is large.
+  const solid = async most => { const b = Buffer.from(await (await fetch(`${base}/api/files/${id}/solid?plate=1&most=${most}`)).arrayBuffer()), k = b.readUInt32LE(0), head = JSON.parse(b.subarray(4, 4 + k).toString()), pts = new Int16Array(b.buffer.slice(b.byteOffset + 4 + k, b.byteOffset + b.length)), kinds = new Set(); pts.forEach((v, i) => { if (v === -32768) kinds.add(pts[i + 1] >> 6); }); return { ...head, pts, kinds }; };
+  const all = await solid(1e6); assert.equal(all.whole, true); assert.equal(all.layers.length, 12); assert.equal(all.pts.length * 2, ix.layers.reduce((s, l) => s + l.size, 0)); assert.ok(all.kinds.has(2));
+  assert.deepEqual(all.layers[1].slice(0, 3), [1, 0.4, 0.2]);
+  const big = path.join(dir, 'big.3mf'); await make3mf(big, { gcode: paths({ layers: 150 }) });
+  const was = id, other = (await upload(big, 'big.gcode.3mf')).body.id, part = await m.layerSolid(other, 1, 20000), k = part.readUInt32LE(0), head = JSON.parse(part.subarray(4, 4 + k).toString());
+  assert.equal(head.whole, false); assert.ok(head.layers.length < 150 && head.layers.at(-1)[0] === 149, 'the last layer is always there'); assert.ok((part.length - 4 - k) / 4 < 26000);
+  await api('DELETE', `/api/files/${other}`); await api('DELETE', `/api/files/${was}`);
   assert.equal(fs.readdirSync(path.join(dir, 'data', 'layers')).length, 0);
 });
 
@@ -1123,7 +1130,12 @@ test('models: kept, opened in a slicer through a short-lived link, and deleted',
   assert.equal((await fetch(`${base}/api/shapes/${id}/get`)).headers.get('content-disposition').includes("filename*=UTF-8''Haken%20f"), true);
   assert.match((await api('POST', '/api/files?name=run.exe', stl)).body.error, /Add a sliced file/);
   await api('POST', `/api/shapes/${id}`, { folder: '', note: 'PETG' }); assert.equal(m.snapshot().shapes[0].note, 'PETG');
-  await api('DELETE', `/api/shapes/${id}`); assert.ok(!fs.existsSync(m.shapePath(id)));
+  // The page draws a picture for a model without one. Only a small PNG, and only once.
+  const png = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13]), Buffer.from('IHDR'), Buffer.from([0, 0, 1, 224, 0, 0, 1, 104]), Buffer.alloc(100)]);
+  assert.equal((await api('POST', `/api/shapes/${id}/thumb`, Buffer.alloc(200))).status, 400); assert.equal((await fetch(`${webBase}/api/shapes/${id}/thumb`, { method: 'POST', headers: { 'X-Print-Bench': '1' }, body: png })).status, 401);
+  assert.equal((await api('POST', `/api/shapes/${id}/thumb`, png)).status, 200); assert.equal(m.snapshot().shapes[0].thumb, 1);
+  await api('POST', `/api/shapes/${id}/thumb`, Buffer.concat([png, Buffer.alloc(9)])); assert.equal(fs.statSync(`${m.shapePath(id)}.png`).size, png.length);
+  await api('DELETE', `/api/shapes/${id}`); assert.ok(!fs.existsSync(m.shapePath(id))); assert.ok(!fs.existsSync(`${m.shapePath(id)}.png`));
 });
 
 test('downloads: new models come in by themselves, once, and the folder is left alone', async () => {
@@ -1150,7 +1162,7 @@ test('downloads: new models come in by themselves, once, and the folder is left 
 
 test('downloads: older ones on request, and moved out of Downloads once added', async () => {
   const box = path.join(dir, 'Downloads2'), kept = path.join(dir, 'PB', 'From Downloads'), stl = n => `solid ${n}\nendsolid ${n}\n`;
-  fs.mkdirSync(box); fs.writeFileSync(path.join(box, 'older.stl'), stl('older')); fs.writeFileSync(path.join(box, 'notes.pdf'), 'x');
+  fs.mkdirSync(box); fs.writeFileSync(path.join(box, 'older.stl'), stl('older')); fs.utimesSync(path.join(box, 'older.stl'), new Date(Date.now() - 60000), new Date(Date.now() - 60000)); fs.writeFileSync(path.join(box, 'notes.pdf'), 'x');
   m.downloadsDir = box; m.sendDir = path.join(dir, 'PB'); m.dlState = null; m.dlSeen = null;
   const had = m.snapshot().shapes.length, t = Date.now() + 1000, step = async n => { await m.sweepDownloads(t + n); };
   assert.equal((await api('POST', '/api/downloads', { on: true, move: true })).status, 200);

@@ -11,6 +11,7 @@ COPY server.js THIRD-PARTY.md ./
 COPY lib ./lib
 COPY desktop ./desktop
 COPY public ./public
+COPY apps/ready ./apps/ready
 RUN mkdir /data /link && chown node:node /data /link
 ENV NODE_ENV=production PRINT_BENCH_SERVER=1 PRINT_BENCH_DATA=/data PORT=8484
 USER node

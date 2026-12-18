@@ -20,12 +20,14 @@ export function h(tag, props, ...kids) {
 
 export async function api(method, url, body) {
   const raw = body instanceof Blob;
+  const send = () => fetch(url, { method, headers: { 'X-Print-Bench': '1' }, body: body === undefined ? undefined : raw ? body : JSON.stringify(body) });
   let r;
-  try { r = await fetch(url, { method, headers: { 'X-Print-Bench': '1' }, body: body === undefined ? undefined : raw ? body : JSON.stringify(body) }); }
+  // Only reading is tried again after a dropped connection: anything else might be done twice.
+  try { r = await send().catch(e => { if (method !== 'GET') throw e; return new Promise(d => setTimeout(d, 600)).then(send); }); }
   catch { throw new Error("Can't reach Print Bench."); }
   const out = await r.json().catch(() => ({}));
   if (out.signIn) hooks.signedOut();
-  if (!r.ok) throw Object.assign(new Error(out.error || 'Something went wrong.'), { confirm: out.confirm, link: out.link, command: out.command });
+  if (!r.ok) throw Object.assign(new Error(out.error || 'Something went wrong.'), { confirm: out.confirm, link: out.link, command: out.command, second: out.second });
   return out;
 }
 

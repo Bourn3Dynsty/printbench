@@ -72,7 +72,7 @@ function powerRow(p) {
 function card(p) {
   const s = p.status, active = ACTIVE.includes(s.state), open = () => app.go(`printer/${p.id}`), trouble = problems(p), slots = (s.slots || []).filter(x => x.type || !/^External/.test(x.label)), waiting = jobsOf(p).filter(j => j.status !== 'printing').length;
   const model = app.data.models[p.model].name.replace('Bambu Lab ', ''), due = app.data.care.some(c => c.printer_id === p.id && c.due);
-  return h('article', { class: `card printer bench is-${lookOf(p)}`, 'aria-label': p.name },
+  return h('article', { class: `card printer bench is-${lookOf(p)}`, 'data-printer': String(p.id), 'aria-label': p.name },
     h('div', { class: 'row head' },
       h('span', { class: 'pic', 'aria-hidden': 'true' }, photoOf(p) || printerArt(p.model, s.online)),
       h('div', { class: 'who' }, h('h2', null, h('button', { class: 'title', onclick: open }, p.name)), h('p', { class: 'sub' }, [model.toLowerCase() !== p.name.toLowerCase() && model, ...p.tags].filter(Boolean).join(' · '))),
@@ -102,7 +102,7 @@ function card(p) {
 
 function row(p) {
   const s = p.status, active = ACTIVE.includes(s.state), now = jobsOf(p).find(j => j.status === 'printing'), next = jobsOf(p).filter(j => j.status !== 'printing').length, t = (label, x) => x && h('span', null, h('span', { class: 'dim' }, label), h('span', { class: x.target > 0 ? 'hot' : '' }, ` ${Math.round(x.temp)}°`), x.target > 0 && h('span', { class: 'dim' }, ` / ${Math.round(x.target)}°`));
-  return h('article', { class: `prow is-${lookOf(p)}`, 'aria-label': p.name },
+  return h('article', { class: `prow is-${lookOf(p)}`, 'data-printer': String(p.id), 'aria-label': p.name },
     h('input', { type: 'checkbox', checked: picked.has(p.id), 'aria-label': `Pick ${p.name}`, onchange: e => { if (e.target.checked) picked.add(p.id); else picked.delete(p.id); app.render(); } }),
     h('div', { class: 'who' }, h('h2', null, h('button', { class: 'title', onclick: () => app.go(`printer/${p.id}`) }, p.name)), h('p', { class: 'dim small clip' }, [app.data.models[p.model].name, ...p.tags].join(', '))), stateOf(p),
     h('div', { class: 'what' }, active ? [now && thumb(now.file_id, now.plate, plateOf(now)?.thumb), h('div', { class: 'grow' }, h('p', { class: 'row between small' }, h('span', { class: 'clip' }, now?.name || s.jobName), h('b', { class: 'num' }, `${s.progress}%`)), h('progress', { max: 100, value: s.progress, 'aria-label': `${p.name} print progress` }), h('p', { class: 'dim small num clip' }, [s.doing, s.remaining > 0 && `${time(s.remaining)} left, done ${clock(s.remaining)}`].filter(Boolean).join(' · ')))]

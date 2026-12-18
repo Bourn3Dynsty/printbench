@@ -1,4 +1,5 @@
 // The shop: what is running out, the shopping list, and parts and filament from the makers' own shops. You pay on their site, never here.
+import { openSite, newTab } from './native.js';
 import { h, api, act, open, show, dialog, toast, field, select } from './ui.js';
 import { app, icon, iconButton } from './common.js';
 import { PARTS, U1, bambuPage, bambuSearch, partsFor, spoolFrom, spoolName, needs } from './parts.js';
@@ -28,10 +29,10 @@ export const buyAgain = (kind, s) => act(async () => {
 function find(words) { lookFor(words); app.render(true); document.querySelector('#goods')?.scrollIntoView({ block: 'start' }); }
 /** Straight to Amazon: the saved product into the cart, or a search for it. Opened before the answer comes, so phones don't block it. */
 export const orderOnAmazon = s => async () => {
-  const tab = window.open('', '_blank');
+  const tab = newTab();
   try {
     const r = await api('POST', `/api/spools/${s.id}/amazon`, {});
-    if (tab) { tab.opener = null; tab.location.href = r.url; } else location.href = r.url;
+    if (tab) tab.location.href = r.url; else location.href = r.url;
     toast(r.exact ? `${r.name}: Amazon asks you to confirm adding it to the cart.` : 'Searching Amazon for it. Save the product you pick under Shop, and next time it goes straight into the cart.');
   } catch (e) { tab?.close(); toast(e.message); }
 };
@@ -74,7 +75,7 @@ function basket(shop, cart, rows) {
 async function orderDialog() {
   let groups;
   try { ({ groups } = await api('POST', '/api/wants/plan', {})); } catch (e) { toast(e.message); return; }
-  const opened = new Set(), go = url => { const t = window.open(url, '_blank', 'noopener'); if (!t) location.href = url; };
+  const opened = new Set(), go = openSite;
   const what = g => `${g.items.reduce((a, i) => a + i.count, 0)} ${g.items.reduce((a, i) => a + i.count, 0) === 1 ? 'thing' : 'things'}${g.sum > 0 ? `, about ${paid(g.sum, g.currency)}` : ''}`;
   const lines = g => h('ul', { class: 'small dim olist' }, g.items.map(i => h('li', null, `${i.count}× ${i.name}${i.detail ? `, ${i.detail}` : ''}`)));
   const card = g => {
@@ -109,7 +110,7 @@ function listPanel() {
 }
 /** The tab has to open during the click, or the browser blocks it. */
 async function fillCart(ids) {
-  const tab = window.open('', '_blank'); if (tab) tab.opener = null;
+  const tab = newTab();
   try { const { url } = await api('POST', '/api/wants/cart', { ids }); if (tab) tab.location.href = url; else location.href = url; } catch (x) { tab?.close(); toast(x.message); }
 }
 function ownDialog() {

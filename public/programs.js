@@ -2,7 +2,9 @@
 import { h, api, act, open, show, dialog, field, select, toast, ask } from './ui.js';
 import { app, choices, icon, iconButton } from './common.js';
 import { connectDesktop } from './desk.js';
+import { recipeDialog } from './recipes.js';
 import { canSlice, canArrange, sliceDialog } from './slicer.js';
+import { modelDialog, pictureOf } from './stage.js';
 
 const when = t => (t ? `last used ${new Date(t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}` : 'not used yet');
 const copy = async text => { try { await navigator.clipboard.writeText(text); toast('Copied'); } catch { toast('Select the text and copy it yourself.'); } };
@@ -120,6 +122,14 @@ const openElsewhere = s => show(`Open ${s.name}`, h('div', { class: 'stack' }, h
   OPENS.filter(([, , r]) => r.test(s.name)).map(([t, scheme]) => h('button', { class: 'line', onclick: openWith(s, scheme) }, t)), !/\.3mf$/i.test(s.name) && h('p', { class: 'dim small' }, 'Bambu Studio only opens .3mf files this way. PrusaSlicer opens none. Download the model for those.')), get(s), h('button', { onclick: () => dialog.close() }, 'Close'));
 const editDialog = s => open(s.name, [field('Folder', h('input', { name: 'folder', maxlength: '40', value: s.folder, placeholder: 'Leave blank for no folder' })), field('Note', h('textarea', { name: 'note', maxlength: '300', rows: '3', placeholder: 'Material, settings, where it came from' }, s.note))],
   'Save', d => api('POST', `/api/shapes/${s.id}`, Object.fromEntries(d)), h('button', { type: 'button', class: 'danger', onclick: () => ask(`Delete ${s.name}?`, "Sliced files made from it stay. This can't be undone.", 'Delete model', () => api('DELETE', `/api/shapes/${s.id}`)) }, 'Delete'));
-export const modelCard = s => h('article', { class: 'card file' }, h('span', { class: 'kind model' }, (/\.(\w+)$/.exec(s.name)?.[1] || 'Model').toUpperCase()), s.thumb ? h('img', { class: 'thumb', loading: 'lazy', src: `/api/shapes/${s.id}/thumb`, alt: '' }) : h('div', { class: 'thumb none' }, icon('projects')),
+/** Its picture opens the model in 3D. One without a picture gets one drawn, if this person may add things. */
+function picOf(s) {
+  const kids = s.thumb ? h('img', { class: 'thumb', loading: 'lazy', src: `/api/shapes/${s.id}/thumb`, alt: '' }) : h('div', { class: 'thumb none' }, icon('projects'));
+  if (!canArrange(s)) return kids;
+  if (!s.thumb && app.me.role !== 'viewer' && app.me.role !== 'member') pictureOf(s);
+  const arrange = () => import('./plate.js').then(m => m.plateEditor(s)).catch(e => toast(e.message));
+  return h('button', { type: 'button', class: 'pic3', title: `See ${s.name} in 3D`, 'aria-label': `See ${s.name} in 3D`, onclick: () => modelDialog(s, { arrange, slice: canSlice(s) && (() => sliceDialog(s)) }) }, kids, h('span', { class: 'tag3' }, '3D'));
+}
+export const modelCard = s => h('article', { class: 'card file' }, h('span', { class: 'kind model' }, (/\.(\w+)$/.exec(s.name)?.[1] || 'Model').toUpperCase()), picOf(s),
   h('section', { class: 'stack' }, h('h3', null, s.name), h('p', { class: 'dim small' }, [size(s.size), s.folder].filter(Boolean).join(' · ')), s.note && h('p', { class: 'small' }, s.note),
-    h('div', { class: 'row' }, canSlice(s) && h('button', { class: 'primary grow', onclick: () => sliceDialog(s) }, 'Slice'), canArrange(s) && h('button', { onclick: () => import('./plate.js').then(m => m.plateEditor(s)).catch(e => toast(e.message)), title: 'See the parts on the plate in 3D, and move, turn and size them' }, 'Arrange'), h('button', { class: canSlice(s) ? '' : 'primary grow', onclick: e => (usual() ? launch(s, usual())(e) : openDialog(s)), title: usual() && `Opens in ${called(usual())}` }, 'Open in slicer'), usual() && iconButton('down', `Choose another slicer for ${s.name}`, () => openDialog(s), { small: true }), iconButton('edit', `Edit ${s.name}`, () => editDialog(s), { small: true }))));
+    h('div', { class: 'row' }, canSlice(s) && h('button', { class: 'primary grow', onclick: () => sliceDialog(s) }, 'Slice'), canArrange(s) && h('button', { onclick: () => import('./plate.js').then(m => m.plateEditor(s)).catch(e => toast(e.message)), title: 'See the parts on the plate in 3D, and move, turn and size them' }, 'Arrange'), h('button', { class: canSlice(s) ? '' : 'primary grow', onclick: e => (usual() ? launch(s, usual())(e) : openDialog(s)), title: usual() && `Opens in ${called(usual())}` }, 'Open in slicer'), usual() && iconButton('down', `Choose another slicer for ${s.name}`, () => openDialog(s), { small: true }), canSlice(s) && app.data.recipes.length > 0 && iconButton('layers', `Slice ${s.name} with a recipe`, () => recipeDialog(s), { small: true }), iconButton('edit', `Edit ${s.name}`, () => editDialog(s), { small: true }))));

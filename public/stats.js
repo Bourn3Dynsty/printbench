@@ -1,7 +1,7 @@
 // The statistics page: how much was printed, how well it went and what it used.
 import { h, api, select, toast } from './ui.js';
 import { app, time, grams, table, choices, iconButton, saveTable } from './common.js';
-import { tally } from './tally.js';
+import { tally, calendar } from './tally.js';
 import { money as paid } from './cost.js';
 import { trendsPanel } from './trends.js';
 
@@ -50,6 +50,31 @@ function chart(t) {
 /** Names with bars, longest first. All in one color: the length is what is compared. */
 const ranked = (list, text) => { const top = Math.max(...list.map(x => x.value), 1e-9); return h('ul', { class: 'ranked' }, list.map(x => h('li', null, h('span', null, x.name), h('b', null, text(x)), h('div', { class: 'track' }, h('div', { style: `width:${x.value / top * 100}%` })), x.note && h('small', null, x.note)))); };
 
+/** A square for every day, darker the more was printed. */
+function calendarPanel() {
+  const weeks = innerWidth < 700 ? 20 : 53, days = calendar(rows, { weeks, printer: view.printer }), m = view.measure, top = Math.max(...days.map(d => d[m]), 1e-9), level = v => (v > 0 ? Math.max(1, Math.ceil(v / top * 4)) : 0);
+  const tip = h('div', { class: 'tip', hidden: true }), busy = days.filter(d => d.prints).length, total = days.reduce((a, d) => a + d[m], 0);
+  const point = e => {
+    const el = e.target.closest('[data-i]'); if (!el) { tip.hidden = true; return; }
+    const d = days[el.dataset.i], box = el.closest('.calbox').getBoundingClientRect(), r = el.getBoundingClientRect();
+    tip.replaceChildren(h('b', null, d.prints ? say[m](d[m]) : 'Nothing printed'), h('span', null, d.at.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })), d.prints > 0 && h('span', null, [m !== 'prints' && say.prints(d.prints), d.failed > 0 && `${d.failed} failed`].filter(Boolean).join(', ')));
+    tip.hidden = false; const half = tip.offsetWidth / 2, x = r.left - box.left + r.width / 2;
+    tip.style.left = `${Math.max(half, Math.min(box.width - half, x))}px`; tip.style.bottom = `${box.bottom - r.top + 4}px`;
+  };
+  const months = [...Map.groupBy(days, d => `${d.at.getFullYear()}-${d.at.getMonth()}`).values()];
+  return panel('Day by day', h('p', { class: 'dim small' }, `Something was printed on ${busy} of the last ${days.length} days, ${say[m](total)} in all.`),
+    h('div', { class: 'calbox', style: `--weeks:${weeks}`, onpointermove: point, onpointerdown: point, onpointerleave: () => { tip.hidden = true; } },
+      h('div', { class: 'calmonths', 'aria-hidden': 'true' }, Array.from({ length: weeks }, (_, w) => { const d = days[w * 7].at, was = w && days[(w - 1) * 7].at; return h('span', null, (w ? was.getMonth() !== d.getMonth() : d.getDate() <= 14) && h('em', null, d.toLocaleDateString([], { month: 'short' }))); })),
+      h('div', { class: 'cal', role: 'img', 'aria-label': `Printing on each of the last ${days.length} days. The table below has the months.` }, days.map((d, i) => h('i', { 'data-i': String(i), class: `l${level(d[m])}` }))), tip),
+    h('p', { class: 'callegend dim small', 'aria-hidden': 'true' }, 'Less', [0, 1, 2, 3, 4].map(n => h('i', { class: `l${n}` })), 'More'),
+    h('details', null, h('summary', null, 'Show as a table'), table(['Month', 'Days with a print:num', 'Prints:num', 'Print time:num', 'Filament:num'], months.reverse().map(list => [list[0].at.toLocaleDateString([], { month: 'long', year: 'numeric' }), String(list.filter(d => d.prints).length), String(list.reduce((a, d) => a + d.prints, 0)), time(list.reduce((a, d) => a + d.seconds, 0)), grams(list.reduce((a, d) => a + d.grams, 0))]))));
+}
+function recordsPanel({ longest, heaviest, day, row, rowNow }) {
+  const line = (label, value, note) => h('li', { class: 'row between' }, h('div', { class: 'grow' }, h('p', { class: 'dim small' }, label), h('p', { class: 'clip', title: note || null }, note)), h('b', { class: 'num' }, value));
+  return panel('Records', h('ul', { class: 'queue records' }, longest && line('Longest print', time(longest.d), longest.n), heaviest && line('Most filament in one print', grams(heaviest.g), heaviest.n),
+    day && line('Busiest day', say.prints(day.prints), day.at.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })), row > 1 && line('Most in a row without a failure', String(row), rowNow === row ? 'Still going' : `${rowNow} in a row now`)));
+}
+
 function tile(label, value, unit, note, now, before, better) {
   const change = before > 0 ? Math.round((now - before) / before * 100) : null;
   return h('div', { class: 'tile' }, h('h3', null, label), h('p', { class: 'value' }, value, unit && h('small', null, ` ${unit}`)), h('p', { class: 'dim small' }, note),
@@ -77,6 +102,7 @@ function body() {
     h('section', { class: 'panel', 'aria-label': 'Over time' },
       h('div', { class: 'row between wrap' }, h('h2', null, `By ${t.unit}`), choices('What to show', MEASURES, view.measure, v => { view.measure = v; draw(); })),
       chart(t), h('details', null, h('summary', null, 'Show as a table'), table([t.unit[0].toUpperCase() + t.unit.slice(1), 'Prints:num', 'Print time:num', 'Filament:num'], t.buckets.filter(b => b.prints).map(b => [named(b, t.unit), String(b.prints), time(b.seconds), grams(b.grams)])))),
+    calendarPanel(),
     h('div', { class: 'halves' },
       panel('By printer', ranked(t.printers.map(p => ({ name: names.get(p.id), value: p.seconds, p })), x => time(x.p.seconds)), table(['Printer', 'Prints:num', 'Success:num', 'In use:num', 'Real time vs slicer:num'], t.printers.map(p => [names.get(p.id), String(p.prints), p.rate === null ? '–' : `${p.rate}%`, `${Math.min(100, Math.round(p.seconds / (t.span * 86400) * 100))}%`, paceText(p.id)]))),
       panel('By material', t.materials.length ? ranked(t.materials.map(([name, g]) => ({ name, value: g, note: priced && `About ${money(g)}` })), x => grams(x.value)) : h('p', { class: 'dim' }, 'None of these prints said which filament they used.'))),
@@ -85,6 +111,7 @@ function body() {
       t.typeRates.length > 1 && panel('Success by material', table(['Material', 'Prints:num', 'Failed:num', 'Success:num'], t.typeRates.map(x => [x.name, String(x.prints), String(x.failed), x.rate === null ? '–' : `${x.rate}%`])),
         h('p', { class: 'dim small' }, 'A print with several materials counts for each of them.')),
       t.timeRates.length > 1 && panel('Success by time started', table(['Started', 'Prints:num', 'Failed:num', 'Success:num'], t.timeRates.map(x => [x.name, String(x.prints), String(x.failed), x.rate === null ? '–' : `${x.rate}%`])))),
+    h('div', { class: 'halves' }, recordsPanel(t.records), t.lengthRates.length > 1 && panel('Success by length of print', table(['Length', 'Prints:num', 'Failed:num', 'Success:num'], t.lengthRates.map(x => [x.name, String(x.prints), String(x.failed), x.rate === null ? '–' : `${x.rate}%`])), h('p', { class: 'dim small' }, 'Counted by how long each print ran, so a long print that failed early counts as a short one.'))),
     t.reasons.length > 0 && panel('Why prints failed', ranked(t.reasons.map(([name, value]) => ({ name, value })), x => say.prints(x.value)), t.reasons.some(([n]) => n === 'Not stated') && h('p', { class: 'dim small' }, 'Open a print in History to say why it failed.')),
     t.people.length > 0 && panel('By person', table(['Started by', 'Prints:num', 'Success:num', 'Print time:num', 'Filament:num'], t.people.map(p => [p.name, String(p.prints), p.rate === null ? '–' : `${p.rate}%`, time(p.seconds), p.grams ? grams(p.grams) : ''])), h('p', { class: 'dim small' }, 'Only prints started by someone with their own sign-in.')),
     panel('Printed most', table(['Print', 'Times:num', 'Print time:num', 'Filament:num'], t.names.map(n => [n.name, String(n.prints), time(n.seconds), n.grams ? grams(n.grams) : '']))),

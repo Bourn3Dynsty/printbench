@@ -5,7 +5,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import yazl from 'yazl';
-import { readStl, readObj, read3mf, readParts, packParts, checkLayout, layoutShape, layout3mf } from '../lib/plate.js';
+import { planter3mf } from './shape.js';
+import { make3mf } from './sims.js';
+import { readStl, readObj, read3mf, readParts, packParts, paintOf, checkLayout, layoutShape, layout3mf } from '../lib/plate.js';
 import { plain3mf, checkWant, areaOf } from '../lib/slice.js';
 import { readZip } from '../lib/files.js';
 
@@ -53,6 +55,17 @@ test('models are read into parts: corners that meet become one, and a 3MF keeps 
   assert.deepEqual(head.parts, [{ name: 'Bracket', place: [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0], verts: 8, tris: 12 }]);
   assert.equal(packed.length, 4 + n + 8 * 12 + 12 * 12);
   await assert.rejects(readParts(f, 'Bracket.step'), /Only STL, OBJ and 3MF/);
+});
+
+test('a model in several colors says which filament prints each triangle', async () => {
+  assert.deepEqual(['', undefined, '4', '8', '0C', '1C', 'nonsense'].map(paintOf), [0, 0, 1, 2, 3, 4, 0]);
+  assert.equal(paintOf('8843'), 2, 'cut in four: the filament with the largest share'); // 3 = cut in four, then 1, 2, 2 and nothing
+  const p = path.join(dir, 'planter.3mf'); await make3mf(p, { sliced: false, thumb: null, shape: planter3mf() });
+  const parts = await read3mf(p), [pot, saucer] = parts;
+  assert.deepEqual([...new Set(pot.tint)].sort(), [0, 1], 'its own filament, and the painted rim'); assert.ok(saucer.tint.every(t => t === 1), 'the filament the object was given');
+  assert.equal(pot.tint.length, pot.tris.length / 3);
+  const packed = packParts(parts), n = packed.readUInt32LE(0), head = JSON.parse(packed.subarray(4, 4 + n).toString());
+  assert.ok(head.parts.every(x => x.tint)); assert.equal(packed.length, 4 + n + head.parts.reduce((t, x) => t + x.verts * 12 + x.tris * 12 + Math.ceil(x.tris / 4) * 4, 0));
 });
 
 test('a layout is checked, then written so that every copy is its own object on plate 1', async () => {

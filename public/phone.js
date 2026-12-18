@@ -1,6 +1,7 @@
 // Print Bench as an app on your phone: putting it on the home screen, and what it may tell you.
 import { h, api, act, field, select, toast } from './ui.js';
 import { app } from './common.js';
+import { native, shell, change, tell } from './native.js';
 
 const canAlert = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 const worker = 'serviceWorker' in navigator
@@ -10,7 +11,7 @@ const card = (title, ...kids) => h('section', { class: 'panel', 'aria-label': ti
 const then = (fn, reload) => act(async () => { await fn(); await reload(); }, true);
 
 const ios = /iPhone|iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), phone = ios || /Android/.test(navigator.userAgent);
-const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const installed = () => !!native || matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 let offer = null, alertsOn = null;
 const redraw = () => { if (app.data) app.render(true); };
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); offer = e; redraw(); });
@@ -22,7 +23,7 @@ const HOW = ios ? 'In Safari, choose Share, then Add to Home Screen. Open Print 
 const putAway = () => { try { return localStorage.getItem('phoneHint') === 'no'; } catch { return true; } };
 /** On a phone, until it is set up there or put away. */
 export function phoneHint() {
-  if (!phone || !isSecureContext || putAway() || (installed() && alertsOn !== false)) return null;
+  if (native || !phone || !isSecureContext || putAway() || (installed() && alertsOn !== false)) return null;
   return h('div', { class: 'note row between' },
     h('div', { class: 'grow' }, h('p', null, h('b', null, installed() ? 'Hear about your prints' : 'Keep Print Bench on your phone')), h('p', { class: 'small' }, installed() ? 'Get an alert when a print finishes, fails or needs you.' : offer ? 'It opens like any other app and can send you alerts.' : HOW)),
     h('div', { class: 'row' }, installed() ? h('button', { class: 'primary', onclick: () => app.go('setup') }, 'Turn on alerts') : offer && install(), h('button', { onclick: () => { try { localStorage.setItem('phoneHint', 'no'); } catch { /* private window */ } redraw(); } }, 'Not now')));
@@ -30,6 +31,7 @@ export function phoneHint() {
 
 /** The steps from "only in a browser at home" to an app on the phone that works anywhere. */
 export function appCard(st) {
+  if (native) return null;
   const title = 'Print Bench on your phone';
   if (phone) {
     return card(title, !isSecureContext ? [h('p', { class: 'dim' }, 'This address is not encrypted, so the app and its alerts are not available here.'), st.phoneUrl ? h('p', null, 'Open this one instead: ', h('a', { href: st.phoneUrl }, st.phoneUrl)) : h('p', null, 'Open Settings on a computer to set up an encrypted address.')]
@@ -49,15 +51,35 @@ export function appCard(st) {
   h('h3', null, 'Only at home'), h('p', { class: 'dim' }, 'Any device on your network can open this in its browser, without alerts:'), h('code', null, home), h('p', { class: 'dim small' }, 'That address is not encrypted. Never forward it through your router, and leave Tailscale Funnel off.'));
 }
 
+const size = n => `${(n / 1e6).toFixed(1)} MB`;
+/** In a browser: where to get the apps. In the app: what it can do and its version. */
+export function appsCard(apps, reload) {
+  if (!native) {
+    if (!apps.windows && !apps.android) return null;
+    return card('Apps for Windows and Android', h('p', { class: 'dim' }, 'Print Bench in its own window or on your phone, connected to this server. Alerts arrive even while its window is closed, and at home they need no encrypted address.'),
+      h('div', { class: 'row wrap' }, apps.windows && h('a', { class: 'button', href: apps.windows.link, download: 'Print-Bench.exe' }, `For Windows, ${size(apps.windows.size)}`), apps.android && h('a', { class: 'button', href: apps.android.link, download: 'Print-Bench.apk' }, `For Android, ${size(apps.android.size)}`)),
+      h('p', { class: 'dim small' }, 'Windows may say it does not know the app: choose More info, then Run anyway. For Android, open this page on the phone, download the app, and allow your browser to install apps when it asks.'));
+  }
+  const newer = apps[native] && shell.version && apps[native].version !== shell.version, turn = (what, label, about) => h('label', { class: 'line' }, h('span', null, label, h('small', null, about)), h('input', { type: 'checkbox', role: 'switch', checked: !!shell[what], onchange: e => change({ do: what, on: e.target.checked }).then(reload, x => { toast(x.message); reload(); }) }));
+  return card('This app', h('p', { class: 'dim' }, `Version ${shell.version || '?'}, connected to ${shell.server || location.origin}.`),
+    newer && h('div', { class: 'note row between' }, h('span', null, `Version ${apps[native].version} is ready on your server.`), h('a', { class: 'button', href: apps[native].link, download: native === 'windows' ? 'Print-Bench.exe' : 'Print-Bench.apk' }, 'Download it')),
+    newer && h('p', { class: 'dim small' }, 'Open the downloaded file to install it over this one. You stay signed in.'),
+    native === 'windows' && turn('start', 'Start with Windows', 'It waits next to the clock and shows alerts.'),
+    native === 'android' && shell.battery === false && h('div', { class: 'line' }, h('span', null, 'Let it run in the background', h('small', null, 'Android may delay alerts to save battery. Allow this app to run without limits to get them at once.')), h('button', { onclick: () => change({ do: 'battery' }).then(reload, x => toast(x.message)) }, 'Allow')),
+    h('div', null, h('button', { onclick: () => tell({ do: 'server' }) }, 'Connect to another server')));
+}
+
 const KINDS = [['problem', 'A print fails, pauses, loses contact or has a problem'], ['done', 'A print finishes, or drying is done'], ['layer', 'The first layer is done'], ['progress', 'Progress at 25, 50 and 75%, without a sound'], ['start', 'A print starts'], ['care', 'Maintenance is due, or an AMS is damp'], ['tips', 'AI advice after a failed print or a printer error'], ['deals', 'Daily filament prices'], ['digest', 'Evening summary of the day']];
 export function alertCard(st, sub, reload) {
-  const title = 'Alerts on this device', kinds = sub && st.alerts.kinds, options = st.alerts.options || {}, boss = ['owner', 'operator'].includes(app.me.role);
-  const save = (list, more = options) => api('POST', '/api/alerts', { sub: sub.toJSON(), kinds: list, options: more });
-  if (!isSecureContext) return card(title, h('p', { class: 'dim' }, 'Browsers only allow alerts on an encrypted (https) address. Set one up as described on this page, or use the ntfy app: or Pushover, under Texts, Pushover, Discord, Slack, ntfy, Gotify and more.'));
-  if (!canAlert) return card(title, h('p', { class: 'dim' }, ios ? 'Add Print Bench to your home screen first (Share, then Add to Home Screen), and open it from there.' : "This browser can't receive alerts. Try Chrome, Edge or Safari."));
+  // In the app for Windows or Android the choices are kept in the app, which listens for alerts itself.
+  const title = 'Alerts on this device', kinds = native ? shell.alerts?.kinds : sub && st.alerts.kinds, options = (native ? shell.alerts?.options : st.alerts.options) || {}, boss = ['owner', 'operator'].includes(app.me.role);
+  const save = (list, more = options) => native ? change({ do: 'alerts', set: { kinds: list, options: more } }) : api('POST', '/api/alerts', { sub: sub.toJSON(), kinds: list, options: more });
+  if (!native && !isSecureContext) return card(title, h('p', { class: 'dim' }, 'Browsers only allow alerts on an encrypted (https) address. Set one up as described on this page, or use the ntfy app: or Pushover, under Texts, Pushover, Discord, Slack, ntfy, Gotify and more.'));
+  if (!native && !canAlert) return card(title, h('p', { class: 'dim' }, ios ? 'Add Print Bench to your home screen first (Share, then Add to Home Screen), and open it from there.' : "This browser can't receive alerts. Try Chrome, Edge or Safari."));
   if (!kinds) {
     return card(title, h('p', { class: 'dim' }, 'Get told when a print finishes, fails or needs you, also while this is closed.'),
       h('div', null, h('button', { class: 'primary', onclick: then(async () => {
+        if (native) return save(['done', 'problem', 'layer', 'care', ...(boss ? ['ask'] : [])], {});
         if (await Notification.requestPermission() !== 'granted') throw new Error('Alerts are blocked. Allow notifications for Print Bench in your browser or phone settings.');
         const key = Uint8Array.from(atob(st.alerts.key.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
         try { sub = await (await worker).pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }); } catch { throw new Error("This browser couldn't turn on alerts."); }
@@ -80,6 +102,6 @@ export function alertCard(st, sub, reload) {
   return card(title, [...KINDS, ...(boss ? [['ask', 'Someone asks for a print']] : [])].map(box),
     printers.length > 1 && [h('h3', null, 'From'), printers.map(pick)],
     h('h3', null, 'At night'), tick(!!quiet, 'Quiet hours: only problems make a sound', on => save(kinds, { ...options, quiet: on ? { from: 22, to: 7, tz } : null })), quiet && h('div', { class: 'pair' }, hour('from', 'From'), hour('to', 'Until')),
-    h('div', { class: 'row' }, h('button', { onclick: act(() => api('POST', '/api/alerts/test', { endpoint: sub.endpoint }), true) }, 'Send a test'),
-      h('button', { onclick: then(async () => { await api('POST', '/api/alerts/off', { endpoint: sub.endpoint }); await sub.unsubscribe(); alertsOn = false; }, reload) }, 'Turn off')));
+    h('div', { class: 'row' }, h('button', { onclick: act(() => api('POST', '/api/alerts/test', native ? { app: true } : { endpoint: sub.endpoint }), true) }, 'Send a test'),
+      h('button', { onclick: then(async () => { if (native) return change({ do: 'alerts', set: null }); await api('POST', '/api/alerts/off', { endpoint: sub.endpoint }); await sub.unsubscribe(); alertsOn = false; }, reload) }, 'Turn off')));
 }

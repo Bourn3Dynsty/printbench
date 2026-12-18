@@ -1,6 +1,6 @@
 {
   "name": "print-bench",
-  "version": "0.41.0",
+  "version": "0.44.0",
   "private": true,
   "description": "Local print manager for Snapmaker U1 and Bambu Lab X1C, H2C and H3C",
   "type": "module",
@@ -12,7 +12,8 @@
     "demo": "node test/demo.js",
     "filaments": "node tools/filaments.js",
     "bench": "node test/bench.js",
-    "test": "node --test test/app.test.js test/desktop.test.js test/slicing.test.js test/shop.test.js test/catalog.test.js test/deals.test.js test/coach.test.js test/friends.test.js test/bambu.test.js test/plugs.test.js test/spoolman.test.js test/plate.test.js test/weight.test.js test/loaded.test.js"
+    "apps": "node tools/apps.js",
+    "test": "node --test test/app.test.js test/desktop.test.js test/slicing.test.js test/shop.test.js test/catalog.test.js test/deals.test.js test/coach.test.js test/friends.test.js test/bambu.test.js test/plugs.test.js test/spoolman.test.js test/plate.test.js test/weight.test.js test/loaded.test.js test/extra.test.js test/apps.test.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.21.0",

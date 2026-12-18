@@ -1,5 +1,6 @@
 // What every page shares: the current data, how things are written, and small pictures.
 import { h, api, act, field } from './ui.js';
+import { saveBlob } from './native.js';
 
 /** data is everything the printers report; me says what this device may do. */
 export const app = { data: null, me: null, go() {}, render() {} };
@@ -53,9 +54,7 @@ export const photoOf = p => p.photo > 0 && h('img', { class: 'thumb photo', src:
 const cell = v => { v = String(v ?? ''); if (/^[=+\-@\t\r]/.test(v)) v = `'${v}`; return /[",\r\n]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v; };
 /** Saves rows as a file that spreadsheet programs open. */
 export function saveTable(lines, name) {
-  const url = URL.createObjectURL(new Blob(['\ufeff' + lines.map(l => l.map(cell).join(',')).join('\r\n')], { type: 'text/csv' }));
-  h('a', { href: url, download: name }).click();
-  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  saveBlob(new Blob(['\ufeff' + lines.map(l => l.map(cell).join(',')).join('\r\n')], { type: 'text/csv' }), name);
 }
 export const thumb = (fileId, plate, has) => (has ? h('img', { class: 'thumb', loading: 'lazy', decoding: 'async', src: `/api/files/${fileId}/thumb?plate=${plate}`, alt: '' }) : h('div', { class: 'thumb none' }, icon('files')));
 export const plateOf = j => app.data.files.find(f => f.id === j.file_id)?.meta.plates.find(p => p.index === j.plate);
