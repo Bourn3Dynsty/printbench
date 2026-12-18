@@ -962,3 +962,180 @@ dialog.plateed .warn-text { color: var(--warn); }
   dialog.plateed .side { border-left: 0; border-top: 1px solid var(--line); max-height: 38dvh; }
   dialog.plateed .hint { display: none; }
 }
+
+/* ---- 0.40 "bench" look: graphite surfaces, a solid pill for the page you are on, cards split into labeled
+   sections on sunken wells, and filament as tiles with how much is left. */
+:root {
+  --bg: light-dark(#eef1f4, #15191d);
+  --panel: light-dark(#ffffff, #22282e);
+  --bar: light-dark(rgb(255 255 255 / .86), rgb(21 25 29 / .86));
+  --sunk: light-dark(#f1f3f6, #181c21);
+  --well: light-dark(#f4f6f9, #191d22);
+  --line: light-dark(#e1e5ea, #323a43);
+  --ink: light-dark(#1a1f25, #eef2f6);
+  --dim: light-dark(#5d6874, #8b97a4);
+  --fill: #2f7df6;
+  --mark: light-dark(#2f7df6, #4b93ff);
+  --accent: light-dark(#1d64d8, #7fb1ff);
+  --soft: light-dark(#e6efff, #1d2c44);
+  --menu: light-dark(#ffffff, #1e2329);
+  --menu-ink: light-dark(#4a5563, #a4afbb);
+  --menu-hi: light-dark(#101418, #ffffff);
+  --menu-line: light-dark(#e6e9ee, rgb(255 255 255 / .07));
+  --r: 12px;
+  --r-s: 8px;
+  --lift: light-dark(0 1px 3px rgb(16 24 40 / .08), 0 4px 12px rgb(0 0 0 / .35), 0 10px 32px rgb(0 0 0 / .35));
+  --lift-hi: light-dark(0 12px 28px -8px rgb(16 24 40 / .2), 0 16px 40px -8px rgb(0 0 0 / .7));
+}
+@media (min-width: 701px) {
+  aside { background: var(--menu); border-right: 1px solid var(--menu-line); color: var(--menu-hi); }
+  nav button { color: var(--menu-ink); border-radius: 8px; min-height: 38px; }
+  nav button:hover:not(:disabled) { background: light-dark(#f0f3f7, rgb(255 255 255 / .06)); color: var(--menu-hi); }
+  nav button[aria-current] { background: var(--fill); color: #fff; box-shadow: 0 4px 14px -4px color-mix(in srgb, var(--fill) 70%, transparent); }
+  nav button[aria-current] .icon { color: #fff; }
+  nav button[aria-current] .badge { background: rgb(255 255 255 / .25); color: #fff; }
+  nav .group { color: light-dark(#8792a0, rgb(164 175 187 / .6)); }
+}
+.card, .panel, .tile, .stat, .counts button { background: var(--panel); border: 1px solid var(--line); box-shadow: var(--lift); }
+button.primary { background: var(--fill); box-shadow: 0 1px 2px rgb(0 0 0 / .2); }
+button.primary:hover:not(:disabled) { background: color-mix(in oklab, var(--fill), black 10%); }
+header h1 { font-size: 22px; font-weight: 700; }
+
+/* The summary tiles over the printers: a number and a small label, like a dashboard strip. */
+.counts button { border-left: 0; border-radius: 10px; position: relative; overflow: hidden; }
+.counts button::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: var(--tone, var(--dim)); }
+.counts button[aria-pressed=true] { background: color-mix(in srgb, var(--fill) 14%, var(--panel)); border-color: var(--mark); }
+
+/* Printer cards, sectioned */
+.card.printer.bench { border-top: 1px solid var(--line); border-radius: 12px; gap: 0; }
+.card.printer.bench .head { background: none; border-top: 0; padding: 14px 14px 4px; align-items: flex-start; gap: 10px; }
+.card.printer.bench .head::before { content: ""; position: absolute; inset: 0 0 auto; height: 3px; background: var(--edge); }
+.card.printer.bench { position: relative; }
+.card.printer.bench .who { flex: 1; min-width: 0; }
+.card.printer.bench .who h2 { margin: 0; font-size: 16.5px; font-weight: 650; }
+.card.printer.bench .who .sub { margin: 1px 0 0; color: var(--dim); font-size: 12.5px; min-height: 1em; }
+.card.printer.bench .head .state { flex: none; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; background: color-mix(in srgb, var(--edge) 18%, transparent); color: var(--ink); }
+.card.printer.bench .chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 6px 14px 4px; }
+.chips .chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; min-height: 0; font-size: 11.5px; font-weight: 500; border: 1px solid var(--line); background: var(--well); color: var(--dim); border-radius: 6px; }
+.chips .chip .icon { width: 12px; height: 12px; }
+.chips .chip.ok { color: var(--good); border-color: color-mix(in srgb, var(--good) 35%, transparent); background: color-mix(in srgb, var(--good) 10%, transparent); }
+.chips .chip.off { color: var(--dim); }
+.chips .chip.bad { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 40%, transparent); background: color-mix(in srgb, var(--bad) 10%, transparent); }
+.chips .chip.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, transparent); background: color-mix(in srgb, var(--warn) 10%, transparent); cursor: pointer; }
+.chips .chip.tag { color: var(--ink); }
+.card.printer.bench > section.block { padding: 8px 14px 0; flex: none; gap: 0; }
+.card.printer.bench > section.block:first-of-type { flex: 1; display: flex; flex-direction: column; }
+.blabel { display: flex; justify-content: space-between; gap: 8px; margin: 4px 2px 6px; font-size: 10.5px; font-weight: 650; letter-spacing: .09em; text-transform: uppercase; color: var(--dim); }
+.blabel .dim { letter-spacing: 0; text-transform: none; font-weight: 500; }
+.card.printer.bench .inner { background: var(--well); border: 1px solid light-dark(var(--line), rgb(255 255 255 / .03)); border-radius: 10px; padding: 10px; display: grid; gap: 8px; align-content: start; }
+.card.printer.bench section.block:first-of-type .inner { flex: 1; }
+.card.printer.bench footer.acts { margin-top: 12px; padding: 10px 12px; gap: 6px; border-top: 1px solid var(--line); background: light-dark(#fafbfc, rgb(0 0 0 / .12)); }
+.card.printer.bench footer.acts button.primary { display: inline-flex; align-items: center; gap: 6px; padding: 0 14px; }
+.card.printer.bench footer.acts button.primary .icon { width: 15px; height: 15px; }
+
+/* Filament tiles: an AMS or the heads in a row, each a color block with its number, the material and a bar of what's left */
+.slotgroup + .slotgroup { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); }
+.slotgroup .gname { margin: 0 0 5px; font-size: 11.5px; font-weight: 600; color: var(--dim); }
+.slottiles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(54px, 1fr)); gap: 6px; }
+.slottile { display: grid; gap: 4px; padding: 5px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); min-width: 0; text-align: center; }
+.slottile .sw { display: grid; place-items: center; height: 26px; border-radius: 5px; background: var(--c, var(--sunk)); box-shadow: inset 0 0 0 1px rgb(0 0 0 / .18); }
+.slottile .sw span { font-size: 10.5px; font-weight: 700; padding: 0 4px; border-radius: 4px; background: rgb(0 0 0 / .45); color: #fff; line-height: 15px; }
+.slottile b { font-size: 11.5px; font-weight: 650; }
+.slottile .left { height: 4px; border-radius: 4px; background: light-dark(#e3e7ec, rgb(255 255 255 / .08)); overflow: hidden; }
+.slottile .left i { display: block; height: 100%; border-radius: inherit; background: var(--good-line); }
+.slottile .left.low i { background: var(--warn-line); }
+.slottile.on { border-color: var(--mark); box-shadow: 0 0 0 1.5px var(--mark); }
+.slottile.empty { opacity: .55; }
+.slottile.empty .sw { background: repeating-linear-gradient(45deg, var(--sunk) 0 4px, transparent 4px 8px); box-shadow: inset 0 0 0 1px var(--line); }
+.slottile.empty .sw span { background: none; color: var(--dim); }
+.slottile .left.unknown { visibility: hidden; }
+.card.printer.bench .row.big2 { flex-wrap: wrap; } .card.printer.bench .row.big2 > button { flex: 1 1 auto; min-width: 0; white-space: nowrap; }
+.panel.follow summary { list-style: none; } .panel.follow summary::-webkit-details-marker { display: none; }
+.panel.follow summary::before { content: "▸"; color: var(--dim); } .panel.follow details[open] > summary::before { content: "▾"; }
+/* Page titles carry the page's picture in a soft blue square */
+.ticon { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: color-mix(in srgb, var(--fill) 16%, transparent); color: var(--mark); flex: none; margin-right: 2px; }
+.ticon .icon { width: 17px; height: 17px; }
+@media (max-width: 700px) { .ticon { display: none; } }
+/* The next printer to finish: how far it is, as a bar under the time */
+.counts .c-next .nextbar { display: block; height: 4px; border-radius: 4px; background: light-dark(#e3e7ec, rgb(255 255 255 / .08)); overflow: hidden; margin-top: 4px; }
+.counts .c-next .nextbar i { display: block; height: 100%; border-radius: inherit; background: var(--mark); }
+@media (max-width: 700px) { .counts .c-next .nextbar { display: none; } }
+/* Queue rows: an edge in the color of where they stand. Blue can start now, amber waits for a printer, grey has none that fits. */
+ol.jobs > li.job { border-left: 3px solid var(--line); border-radius: 10px; }
+ol.jobs > li.job.go { border-left-color: var(--mark); }
+ol.jobs > li.job.wait { border-left-color: var(--warn-line); }
+/* Maintenance: how each printer stands, next to its name */
+.halves > .panel > .row.between > .chips { display: flex; gap: 5px; margin-left: 8px; }
+.halves > .panel > .row.between { justify-content: flex-start; gap: 6px; }
+/* ---- 0.40 printer card, closer to a dashboard card: picture and name, a compact status, temperature tiles, controls, filament, power */
+.card.printer.bench .head { align-items: center; padding: 14px 14px 6px; }
+.card.printer.bench .head .pic { width: 42px; height: 42px; flex: none; display: grid; place-items: center; border-radius: 9px; background: var(--well); border: 1px solid var(--line); overflow: hidden; }
+.card.printer.bench .head .pic > * { width: 36px !important; height: 36px !important; max-width: none; object-fit: cover; }
+.card.printer.bench .head .pic img.photo { width: 42px !important; height: 42px !important; }
+.card.printer.bench .who .sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card.printer.bench > section.block:first-of-type { flex: none; }
+.card.printer.bench > section.block:first-of-type .inner { flex: none; }
+.card.printer.bench { justify-content: flex-start; }
+.card.printer.bench footer.acts { margin-top: auto; }
+.card.printer.bench > section.block:last-of-type { margin-bottom: 12px; }
+.sbox { display: flex; gap: 12px; align-items: center; min-width: 0; }
+.sbox > .thumb { width: 60px; height: 60px; flex: none; border-radius: 8px; object-fit: cover; background: light-dark(#e9edf2, #2a3139); display: grid; place-items: center; color: var(--dim); }
+.sbox > .thumb .icon { width: 24px; height: 24px; }
+.sbox .grow { min-width: 0; display: grid; gap: 4px; }
+.sbox .sname { margin: 0; font-weight: 600; font-size: 14px; }
+.sbar { display: flex; align-items: center; gap: 8px; }
+.sbar .track { flex: 1; height: 6px; border-radius: 6px; background: light-dark(#e3e7ec, rgb(255 255 255 / .08)); overflow: hidden; }
+.sbar .track i { display: block; height: 100%; border-radius: inherit; background: var(--mark); transition: width .4s; }
+.sbar .track.held i { background: var(--warn-line); } .sbar .track.full i { background: var(--good-line); }
+.sbar b { font-size: 12px; min-width: 3.2em; text-align: right; }
+.nextbox { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: grid; gap: 6px; }
+.nextbox .jobname { margin: 0; }
+.nextbox .row.big2 button { min-height: 32px; }
+ul.temps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(68px, 1fr)); gap: 6px; }
+ul.temps li { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 4px; display: grid; justify-items: center; gap: 1px; text-align: center; }
+ul.temps .tl { display: inline-flex; align-items: center; gap: 3px; font-size: 10.5px; color: var(--dim); white-space: nowrap; }
+ul.temps .tl .icon { width: 13px; height: 13px; }
+ul.temps b { font-size: 15px; font-weight: 650; }
+ul.temps small { font-size: 10.5px; color: var(--dim); }
+ul.temps li.hot { border-color: color-mix(in srgb, #ff7a45 55%, transparent); background: color-mix(in srgb, #ff7a45 9%, var(--panel)); }
+ul.temps li.hot .tl .icon, ul.temps li.hot b { color: light-dark(#c2410c, #ff9a6b); }
+.ctrls { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.ctrls button.small { min-height: 30px; display: inline-flex; align-items: center; gap: 5px; padding: 0 10px; font-size: 12.5px; }
+.ctrls button .icon { width: 14px; height: 14px; }
+.ctrls button[aria-pressed=true] { background: color-mix(in srgb, #f5b622 22%, var(--panel)); color: light-dark(#8a5a00, #ffd36b); border-color: color-mix(in srgb, #f5b622 45%, transparent); }
+.powerrow { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--well); }
+.powerrow .pdot { width: 9px; height: 9px; border-radius: 50%; background: var(--dim); flex: none; }
+.powerrow .pdot.on { background: var(--good-line); box-shadow: 0 0 0 3px color-mix(in srgb, var(--good-line) 25%, transparent); }
+.powerrow button.small { min-height: 28px; display: inline-flex; gap: 4px; align-items: center; }
+.card.printer.bench footer.acts > button:not(.primary) { min-height: 32px; }
+/* Files as tall tiles: the picture on top, then the name, details and the buttons */
+@media (min-width: 701px) {
+  .files { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
+  .files > .card.file { flex-direction: column; }
+  .files > .card.file > .thumb { width: 100%; height: auto; aspect-ratio: 4 / 3; border-radius: 0; object-fit: contain; background: light-dark(#eef1f5, #1b2026); border-bottom: 1px solid var(--line); margin: 0; }
+  .files > .card.file > .thumb.none { display: grid; place-items: center; }
+  .files > .card.file > section { flex: 1; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px 12px; }
+  .files > .card.file > section h3 { font-size: 13.5px; line-height: 1.3; overflow-wrap: anywhere; }
+  .files > .card.file > section > .row:last-child { margin-top: auto; flex-wrap: wrap; gap: 6px; }
+  .files > .card.file > section > .row:last-child > button { min-width: 0; }
+  .files > .card.file .kind { top: 8px; right: 8px; z-index: 1; }
+}
+/* Spools as a table */
+.spooltablewrap { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--lift); }
+table.spooltable { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.spooltable thead th { position: sticky; top: 0; background: light-dark(#f6f8fa, #1d2228); color: var(--dim); font-size: 10.5px; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+table.spooltable td { padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; white-space: nowrap; }
+table.spooltable tbody tr:last-child td { border-bottom: 0; }
+table.spooltable tbody tr:hover td { background: light-dark(#f7f9fb, rgb(255 255 255 / .025)); }
+table.spooltable td.clip { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+table.spooltable .dot { width: 16px; height: 16px; display: inline-block; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px rgb(0 0 0 / .25); vertical-align: middle; }
+table.spooltable .where { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 12px; background: var(--well); border: 1px solid var(--line); color: var(--dim); min-height: 0; }
+table.spooltable button.where.in { background: color-mix(in srgb, var(--fill) 18%, transparent); border-color: color-mix(in srgb, var(--fill) 40%, transparent); color: var(--accent); font-weight: 600; }
+table.spooltable .leftcell { display: flex; align-items: center; gap: 8px; min-width: 170px; }
+table.spooltable .leftcell .fillbar { width: 90px; height: 6px; border-radius: 6px; background: light-dark(#e3e7ec, rgb(255 255 255 / .08)); overflow: hidden; flex: none; }
+table.spooltable .leftcell .fillbar i { display: block; height: 100%; background: var(--good-line); border-radius: inherit; }
+table.spooltable .leftcell .fillbar.low i { background: var(--warn-line); }
+table.spooltable .using { color: var(--accent); }
+table.spooltable td.acts { text-align: right; } table.spooltable td.acts .iconbutton, table.spooltable td.acts button { display: inline-flex; }
+table.spooltable td:first-child { min-width: 0; width: 1%; } table.spooltable th, table.spooltable td { border-top: 0; }
+table.spooltable .dot { box-shadow: 0 0 0 1px light-dark(rgb(0 0 0 / .25), rgb(255 255 255 / .35)); border: 0; margin: 0; }

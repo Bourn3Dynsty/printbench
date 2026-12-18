@@ -380,6 +380,10 @@ Print Bench takes a picture from the camera every 30 seconds or more while print
 
 A due maintenance task has a **Parts** link when there are parts that go with it. Every spool can be bought again from its menu: if the list has that exact brand, line and color, its price and link come along.
 
+**Printer cards.** Each card shows the printer's picture and name, chips for connection, alerts, queue and maintenance, then sections: Status (the print's picture, name, a progress bar and time left, the next print, and a tile per nozzle, bed and chamber), Controls (light, camera, heat, home, speed, pause, stop), Power (the smart plug) and Filament with a tile per slot: its color and number, the material, a bar of how much is left, and an outline on the one feeding now. Slots are grouped by AMS, the tool heads and the outside spool. Print, to pick a file for it, sits along the bottom.
+
+**Spools as a table.** On the Filament page, the third view button lists every spool as a row: number, color, material, name, brand, where it is, and a bar of what is left. Files show as tiles with the picture on top.
+
 **What is loaded.** Print Bench reads every slot of every printer and AMS: material, color, brand, and for Bambu Lab spools with their tag how much is left. Your spool list follows it:
 - A **Bambu Lab spool with its tag** is known by that tag. Move it to another slot or printer and its record goes with it.
 - **Other spools** are matched by material and color. Load one, and a spool from the shelf that fits is put in that slot (the same name first, then one already opened). Take one out, and it goes back on the shelf.

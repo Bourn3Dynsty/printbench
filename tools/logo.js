@@ -1,45 +1,26 @@
-// Draws the Print Bench logo: a bold P made of print layers, with a nozzle laying the next layer in orange.
+// Draws the Print Bench logo: a P sliced into print layers, standing on an orange build plate.
 // Run with: node tools/logo.js   It writes public/logo.svg and the app icons (PNG), with no extra packages.
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { pathToFileURL } from 'node:url';
 
 // The shapes, on a 512 square. The same numbers draw the SVG and the PNGs.
+// Each layer is a rounded bar [x, y, width]; all are 26 high with round ends.
 export const L = {
-  top: '#2f6bff', bottom: '#1737b5', ink: '#ffffff', hot: '#ff8a3d',
-  stem: { x: 180, y1: 132, y2: 348, r: 28 },
-  bowl: { cx: 254, cy: 212, r: 80, w: 56 }, // a half ring on the right of the stem, from the top bar to the middle bar
-  lines: { from: 152, every: 46, gap: 7 },  // thin gaps across the P, so it reads as printed layers
-  bead: { x1: 152, x2: 340, y: 404, r: 11 },
-  nozzle: { x: 340, top: 318, body: 32, half: 27, tip: 396 },
+  back: '#2f7df6', ink: '#ffffff', hot: '#ff8a3d', h: 26,
+  layers: [[160, 112, 170], [160, 146, 58], [290, 146, 60], [160, 180, 58], [298, 180, 58], [160, 214, 58], [290, 214, 60], [160, 248, 170], [160, 282, 58], [160, 316, 58], [160, 350, 58]],
+  plate: [128, 398, 256, 18],
 };
 
-// ---- signed distances (negative inside)
-const capsule = (px, py, ax, ay, bx, by, r) => {
-  const dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy || 1)));
-  return Math.hypot(px - ax - t * dx, py - ay - t * dy) - r;
-};
-const halfRing = (px, py, cx, cy, r, w) => (px >= cx ? Math.abs(Math.hypot(px - cx, py - cy) - r) - w / 2 : Math.min(Math.hypot(px - cx, py - (cy - r)), Math.hypot(px - cx, py - (cy + r))) - w / 2);
-const box = (px, py, x1, y1, x2, y2, rr) => { const qx = Math.abs(px - (x1 + x2) / 2) - (x2 - x1) / 2 + rr, qy = Math.abs(py - (y1 + y2) / 2) - (y2 - y1) / 2 + rr; return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - rr; };
-const inTriangle = (px, py, [a, b, c]) => { const s = (p, q, r) => (p[0] - r[0]) * (q[1] - r[1]) - (q[0] - r[0]) * (p[1] - r[1]), d1 = s([px, py], a, b), d2 = s([px, py], b, c), d3 = s([px, py], c, a); return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0)); };
-
-function letter(px, py) {
-  const { stem, bowl, lines } = L;
-  const inside = Math.min(capsule(px, py, stem.x, stem.y1, stem.x, stem.y2, stem.r), capsule(px, py, stem.x, bowl.cy - bowl.r, bowl.cx, bowl.cy - bowl.r, bowl.w / 2),
-    capsule(px, py, stem.x, bowl.cy + bowl.r, bowl.cx, bowl.cy + bowl.r, bowl.w / 2), halfRing(px, py, bowl.cx, bowl.cy, bowl.r, bowl.w)) <= 0;
-  const gap = py >= lines.from && ((py - lines.from) % lines.every) < lines.gap;
-  return inside && !gap;
-}
-const nozzle = (px, py) => { const n = L.nozzle; return box(px, py, n.x - n.half, n.top, n.x + n.half, n.top + n.body, 7) <= 0 || inTriangle(px, py, [[n.x - n.half + 6, n.top + n.body - 1], [n.x + n.half - 6, n.top + n.body - 1], [n.x, n.tip]]); };
-const bead = (px, py) => capsule(px, py, L.bead.x1, L.bead.y, L.bead.x2, L.bead.y, L.bead.r) <= 0;
+// ---- signed distance to a rounded bar (negative inside)
+const bar = (px, py, x, y, w, h) => { const r = h / 2, ax = x + r, bx = x + w - r, cy = y + r, t = Math.max(ax, Math.min(bx, px)); return Math.hypot(px - t, py - cy) - r; };
 
 const hex = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
 /** One pixel of the full square icon (phones round the corners themselves). */
 function shade(px, py) {
-  const t = py / 512, [a, b] = [hex(L.top), hex(L.bottom)];
-  if (nozzle(px, py) || letter(px, py)) return hex(L.ink);
-  if (bead(px, py)) return hex(L.hot);
-  return a.map((v, i) => v + (b[i] - v) * t);
+  if (L.layers.some(([x, y, w]) => bar(px, py, x, y, w, L.h) <= 0)) return hex(L.ink);
+  if (bar(px, py, ...L.plate) <= 0) return hex(L.hot);
+  return hex(L.back);
 }
 export function raster(size, ss = 4) {
   const out = Buffer.alloc(size * size * 4), k = 512 / size;
@@ -65,16 +46,11 @@ export function png(size, rgba) {
 
 /** The same logo as an SVG with rounded corners, for inside the app. */
 export function svg() {
-  const { stem: s, bowl: b, lines: l, bead: d, nozzle: n } = L, cuts = [];
-  for (let y = l.from; y < 440; y += l.every) cuts.push(`<rect x="0" y="${y}" width="512" height="${l.gap}"/>`);
-  const top = b.cy - b.r, bot = b.cy + b.r;
+  const [px, py, pw, ph] = L.plate, rows = L.layers.map(([x, y, w]) => `<rect x="${x}" y="${y}" width="${w}" height="${L.h}" rx="${L.h / 2}"/>`).join('');
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><title>Print Bench</title>
-<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${L.top}"/><stop offset="1" stop-color="${L.bottom}"/></linearGradient>
-<mask id="m"><rect width="512" height="512" fill="#fff"/><g fill="#000">${cuts.join('')}</g></mask></defs>
-<rect width="512" height="512" rx="116" fill="url(#g)"/>
-<g mask="url(#m)" fill="none" stroke="${L.ink}" stroke-linecap="round"><path d="M${s.x} ${s.y2}V${s.y1}" stroke-width="${s.r * 2}"/><path d="M${s.x} ${top}H${b.cx}A${b.r} ${b.r} 0 0 1 ${b.cx} ${bot}H${s.x}" stroke-width="${b.w}"/></g>
-<path d="M${d.x1} ${d.y}H${d.x2}" stroke="${L.hot}" stroke-width="${d.r * 2}" stroke-linecap="round"/>
-<rect x="${n.x - n.half}" y="${n.top}" width="${n.half * 2}" height="${n.body}" rx="7" fill="${L.ink}"/><path d="M${n.x - n.half + 6} ${n.top + n.body - 1}H${n.x + n.half - 6}L${n.x} ${n.tip}Z" fill="${L.ink}"/>
+<rect width="512" height="512" rx="116" fill="${L.back}"/>
+<g fill="${L.ink}">${rows}</g>
+<rect x="${px}" y="${py}" width="${pw}" height="${ph}" rx="${ph / 2}" fill="${L.hot}"/>
 </svg>
 `;
 }

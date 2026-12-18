@@ -235,7 +235,7 @@ export function progressView(p, card) {
   ];
 }
 /** Pick a file for this printer. */
-function pickDialog(p) {
+export function pickDialog(p) {
   const m = app.data.models[p.model], list = app.data.files.filter(f => f.name.toLowerCase().endsWith(m.ext) && (!f.meta.printerModel || f.meta.printerModel === m.name));
   show(`What should ${p.name} print?`, list.length ? h('div', { class: 'stack picks' }, list.slice(0, 30).map(f => h('button', { class: 'line', onclick: () => queueDialog(f, { printer_id: p.id }) }, h('span', { class: 'row' }, thumb(f.id, f.meta.plates[0].index, f.meta.plates[0].thumb), h('span', { class: 'clip' }, f.name)), h('span', { class: 'dim small' }, f.meta.plates[0].seconds && time(f.meta.plates[0].seconds)))))
     : h('p', { class: 'dim' }, `No sliced file for the ${m.name} yet. Add a ${m.ext === '.3mf' ? '.gcode.3mf' : m.ext} file first.`), h('button', { onclick: () => dialog.close() }, 'Cancel'), !list.length && h('button', { class: 'primary', onclick: () => { dialog.close(); app.go('files'); } }, 'Go to Files'));

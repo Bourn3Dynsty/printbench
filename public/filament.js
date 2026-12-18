@@ -120,6 +120,20 @@ function spoolCard(s) {
       (s.dried || s.note) && h('p', { class: 'dim small clip', title: s.note }, [s.dried && `Dried ${new Date(s.dried).toLocaleDateString([], { day: 'numeric', month: 'short' })}`, s.note].filter(Boolean).join(' · '))));
 }
 
+/** Every spool as a row of a table: easy to scan when there are many. */
+function spoolTable(list) {
+  const th = (t, cls) => h('th', { scope: 'col', class: cls || null }, t);
+  return h('table', { class: 'spooltable' }, h('thead', null, h('tr', null, th('#', 'num'), th('Color'), th('Material'), th('Name'), th('Brand'), th('Where'), th('Left'), th('', 'acts'))),
+    h('tbody', null, list.map(s => {
+      const p = printerOf(s), sl = slotOf(s), now = Math.max(0, s.remaining - (s.using || 0)), part = Math.min(100, now / s.total * 100), low = now <= lowAt();
+      return h('tr', null, h('td', { class: 'num dim' }, String(s.id)), h('td', null, h('span', { class: 'dot', color: s.color, title: s.color })),
+        h('td', null, h('b', null, s.material || '–')), h('td', { class: 'clip' }, h('button', { class: 'title', title: s.name, onclick: () => spoolDialog(app.data, s) }, inner(s))), h('td', { class: 'dim' }, s.brand || '–'),
+        h('td', null, p ? h('button', { class: 'where in', onclick: () => app.go(`printer/${p.id}`) }, `${p.name}${sl ? ` ${sl.label}` : ''}`) : h('span', { class: 'where' }, s.place || 'On the shelf')),
+        h('td', { class: 'leftcell' }, h('span', { class: `fillbar${low ? ' low' : ''}`, role: 'img', 'aria-label': `${Math.round(part)}% left` }, h('i', { style: `width:${part}%` })), h('span', { class: 'num small' }, grams(now)), s.using > 0 && h('span', { class: 'using small', title: 'Used so far in the print running now' }, `−${grams(s.using)}`)),
+        h('td', { class: 'acts' }, iconButton('edit', `Edit ${s.name}`, () => spoolDialog(app.data, s), { small: true, cls: 'bare' }), !p && iconButton('printers', `Put ${s.name} in a printer`, () => moveDialog(s), { small: true, cls: 'bare' }), iconButton('more', `More for ${s.name}`, () => moreDialog(s, [s]), { small: true, cls: 'bare' })));
+    })));
+}
+
 const receive = () => {
   const coming = app.data.wants.filter(w => w.state === 1 && w.kind === 'spool').length;
   if (coming) { app.go('shop'); toast('Press "It\'s here" next to what came.'); } else spoolDialog(app.data);
@@ -138,14 +152,15 @@ export function filamentPage() {
     top.replaceChildren(tiles(draw)); pick(brands, 'brand', s => s.brand || 'No brand'); pick(kinds, 'kind', kindOf);
     const off = view.group || view.brand || view.kind || view.where || view.low || view.q;
     head.replaceChildren(h('span', { class: 'dim small' }, asGroups ? n(groups.length, 'group') : `${shown.length} of ${n(spools.length, 'spool')}`), off ? h('button', { class: 'link small', onclick: () => { Object.assign(view, { q: '', brand: '', kind: '', where: '', low: false, group: '' }); app.render(true); } }, 'Show everything') : '');
-    grid.className = asGroups ? 'grid spoolgrid' : 'grid spoolgrid pics';
-    grid.replaceChildren(...(!shown.length ? [h('p', { class: 'dim' }, 'No spool matches that.')] : asGroups ? groups.map(groupCard) : shown.map(spoolCard)));
+    const asTable = view.as === 'table';
+    grid.className = asTable ? 'tablewrap spooltablewrap' : asGroups ? 'grid spoolgrid' : 'grid spoolgrid pics';
+    grid.replaceChildren(...(!shown.length ? [h('p', { class: 'dim' }, 'No spool matches that.')] : asTable ? [spoolTable(shown)] : asGroups ? groups.map(groupCard) : shown.map(spoolCard)));
   };
   const places = [...new Set(spools.map(placeOf))].sort();
   if (view.where && !places.includes(view.where)) view.where = '';
   draw();
   return [spoolmanPanel(), loadedPanel(), followPanel(), h('div', { class: 'find full' }, icon('search'), h('input', { type: 'search', 'aria-label': 'Search spools', placeholder: 'Search materials, colors or places', value: view.q, autocomplete: 'off', oninput: e => { view.q = e.target.value; draw(); } })),
     h('div', { class: 'row toolbar filters' }, select('sort', [['new', 'Newest'], ['name', 'Name'], ['low', 'Least left']], view.sort, { 'aria-label': 'Order', class: 'bytag', onchange: e => { view.sort = e.target.value; keep('spoolsort', view.sort); draw(); } }), select('where', [['', 'All places'], ...places.map(p => [p, p])], view.where, { 'aria-label': 'Place', class: 'bytag', onchange: e => { view.where = e.target.value; draw(); } }), h('span', { class: 'grow' }),
-      choices('View', [['groups', [icon('layers'), h('span', { class: 'sr' }, 'Grouped')]], ['spools', [icon('all'), h('span', { class: 'sr' }, 'Every spool')]]], view.as, v => { view.as = v; view.group = ''; keep('spoolview', v); app.render(true); }, 'choices dark'), h('button', { onclick: receive }, 'Filament received')),
+      choices('View', [['groups', [icon('layers'), h('span', { class: 'sr' }, 'Grouped')]], ['spools', [icon('all'), h('span', { class: 'sr' }, 'Every spool')]], ['table', [icon('list'), h('span', { class: 'sr' }, 'Table')]]], view.as, v => { view.as = v; view.group = ''; keep('spoolview', v); app.render(true); }, 'choices dark'), h('button', { onclick: receive }, 'Filament received')),
     top, brands, kinds, head, grid].filter(Boolean);
 }

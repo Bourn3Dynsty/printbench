@@ -3,6 +3,12 @@ import { h, api, act, open, ask, field, select, show, dialog, toast } from './ui
 import { partsButton } from './buy.js';
 import { stockPanel, usedPart, partFrom } from './shop.js';
 import { app, iconButton, icon, table, stateOf } from './common.js';
+/** How this printer's upkeep stands, at a glance: what is due, what is coming up, or all good. */
+function carePills(p) {
+  const tasks = app.data.care.filter(c => c.printer_id === p.id), due = tasks.filter(c => c.due).length, soon = tasks.filter(c => !c.due && c.part >= 85).length;
+  if (!tasks.length) return null;
+  return h('span', { class: 'chips' }, due > 0 && h('span', { class: 'chip bad' }, icon('alert'), `${due} due`), soon > 0 && h('span', { class: 'chip warn' }, `${soon} due soon`), !due && !soon && h('span', { class: 'chip ok' }, icon('check'), 'All good'));
+}
 
 // Starting points only. The maker's own guide decides.
 const COMMON = [['Clean the build plate', 25, null], ['Empty the purge waste', 30, null], ['Clean the nozzle and check for wear', 150, null], ['Clean and grease the rails', 300, 90], ['Check the belts', 500, 180], ['Check the air filter', null, 90]];
@@ -57,7 +63,7 @@ export function taskList(p) {
 export const careKey = () => [app.data.stock, app.data.care, app.data.careLog, app.data.printers.map(p => [p.id, p.name, p.is_out, p.out_note, p.status.online, p.status.state])];
 export function carePage() {
   const { printers, careLog } = app.data, name = new Map(printers.map(p => [p.id, p.name]));
-  return [h('div', { class: 'halves' }, printers.map(p => h('section', { class: 'panel', 'aria-label': p.name }, h('div', { class: 'row between' }, h('h2', null, h('button', { class: 'title', onclick: () => app.go(`printer/${p.id}`) }, p.name)), stateOf(p)),
+  return [h('div', { class: 'halves' }, printers.map(p => h('section', { class: 'panel', 'aria-label': p.name }, h('div', { class: 'row between' }, h('h2', null, h('button', { class: 'title', onclick: () => app.go(`printer/${p.id}`) }, p.name)), carePills(p), h('span', { class: 'grow' }), stateOf(p)),
     p.is_out === 1 && p.out_note && h('p', { class: 'note' }, p.out_note), taskList(p),
     h('div', null, h('button', { class: 'link', onclick: outDialog(p) }, p.is_out ? 'Put back in service' : 'Take out of service'))))),
   stockPanel(),

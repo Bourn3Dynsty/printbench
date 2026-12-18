@@ -1,8 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><title>Print Bench</title>
-<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2f6bff"/><stop offset="1" stop-color="#1737b5"/></linearGradient>
-<mask id="m"><rect width="512" height="512" fill="#fff"/><g fill="#000"><rect x="0" y="152" width="512" height="7"/><rect x="0" y="198" width="512" height="7"/><rect x="0" y="244" width="512" height="7"/><rect x="0" y="290" width="512" height="7"/><rect x="0" y="336" width="512" height="7"/><rect x="0" y="382" width="512" height="7"/><rect x="0" y="428" width="512" height="7"/></g></mask></defs>
-<rect width="512" height="512" rx="116" fill="url(#g)"/>
-<g mask="url(#m)" fill="none" stroke="#ffffff" stroke-linecap="round"><path d="M180 348V132" stroke-width="56"/><path d="M180 132H254A80 80 0 0 1 254 292H180" stroke-width="56"/></g>
-<path d="M152 404H340" stroke="#ff8a3d" stroke-width="22" stroke-linecap="round"/>
-<rect x="313" y="318" width="54" height="32" rx="7" fill="#ffffff"/><path d="M319 349H361L340 396Z" fill="#ffffff"/>
+<rect width="512" height="512" rx="116" fill="#2f7df6"/>
+<g fill="#ffffff"><rect x="160" y="112" width="170" height="26" rx="13"/><rect x="160" y="146" width="58" height="26" rx="13"/><rect x="290" y="146" width="60" height="26" rx="13"/><rect x="160" y="180" width="58" height="26" rx="13"/><rect x="298" y="180" width="58" height="26" rx="13"/><rect x="160" y="214" width="58" height="26" rx="13"/><rect x="290" y="214" width="60" height="26" rx="13"/><rect x="160" y="248" width="170" height="26" rx="13"/><rect x="160" y="282" width="58" height="26" rx="13"/><rect x="160" y="316" width="58" height="26" rx="13"/><rect x="160" y="350" width="58" height="26" rx="13"/></g>
+<rect x="128" y="398" width="256" height="18" rx="9" fill="#ff8a3d"/>
 </svg>

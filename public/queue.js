@@ -50,7 +50,7 @@ function amount(w) {
 }
 function item(w, i) {
   const pl = fileOf(w)?.meta.plates.find(p => p.index === w.plate), list = suits(w), best = list[0], now = best?.ready && !best.missing.length;
-  return h('li', { class: 'job' },
+  return h('li', { class: `job ${now ? 'go' : best ? 'wait' : 'none'}` },
     h('div', { class: 'steps2' }, iconButton('up', `Move ${w.name} up`, act(() => api('POST', `/api/queue/${w.id}/move`, { dir: -1 })), { small: true, disabled: i === 0 }), iconButton('down', `Move ${w.name} down`, act(() => api('POST', `/api/queue/${w.id}/move`, { dir: 1 })), { small: true, disabled: i === app.data.waiting.length - 1 })),
     thumb(w.file_id, w.plate, pl?.thumb),
     h('div', { class: 'grow' }, h('p', null, h('b', { class: 'file' }, w.name), w.tag && h('span', { class: 'tag' }, `Only ${w.tag}`)),
