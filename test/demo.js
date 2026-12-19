@@ -243,6 +243,13 @@ const tailscale = new Tailscale(port + 2, async args => {
   shared = args[1] === '--bg';
   return '';
 });
+// Two models that would not slice: one Claude got to work, and one it can only offer something for.
+const boxes = m.shapeList();
+if (boxes.length) {
+  const job = more => ({ shapeId: boxes[0].id, model: 'x1c', printerId: ids.x1c, error: '', fileId: null, at: Date.now(), where: '', ...more });
+  m.slices = new Map([[901, job({ id: 901, name: 'Lamp shade.stl', state: 'done', fileId: m.fileList()[0]?.id, why: '(Demo answer) Parts of the wall are thinner than the nozzle can draw.', fixed: ['Wall generator: arachne', 'Detect thin wall: 1'] })],
+    [902, job({ id: 902, name: 'Helmet.stl', state: 'failed', error: 'The model does not fit on this printer. Make it smaller.', why: '(Demo answer) The helmet is 281 mm tall, and this printer reaches 256 mm.', advice: 'Print it smaller, or cut it into two parts in your slicer.', offer: { scale: 90, text: 'Slice it at 90% size' }, tried: ['Turned on the plate'] })]]); m.sliceCount = 902;
+}
 const app = createApp(m, { remotePort: port + 2, tailscale, autostart: new Autostart(dir, dir) });
 await app.access.setPassword('demo password');
 await app.access.savePerson({ name: 'Sam', role: 'operator', password: 'demo password' });

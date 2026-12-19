@@ -235,12 +235,12 @@ function activityPanel(p) {
 export function printerPanels(p) {
   const s = p.status, on = s.online, idle = isIdle(p), active = ACTIVE.includes(s.state), { spools, prefs } = app.data, k = (...a) => JSON.stringify(a);
   const jobs = app.data.jobs.filter(j => j.printer_id === p.id);
-  const trouble = !on || s.controlLocked || s.errors?.length || s.message;
+  const trouble = !on || s.controlLocked || s.errors?.length || s.hushed?.length || s.message;
   // On a phone the columns become one list, and the number says where each panel goes in it.
   const at = (order, id, key, draw) => ({ id, key, draw: () => { const el = draw(); el.style.order = order; return el; } });
   return [
     [
-      trouble && at(0, 'trouble', k(s.message, s.errors, s.controlLocked, s.canClear, s.canRestart), () => panel(on ? 'Needs attention' : 'Offline', problems(p))),
+      trouble && at(0, 'trouble', k(s.message, s.errors, s.hushed, s.controlLocked, s.canRestart), () => panel(!on ? 'Offline' : s.errors?.length || s.message || s.controlLocked ? 'Needs attention' : 'Alerts', problems(p))),
       at(1, 'now', k(p.checks.bad, p.eye, p.clear, on, p.photo, p.is_out, s.working, s.doing, s.progress, s.remaining, s.layer, s.state, jobs, p.objects), () => panel(['Print', stateOf(p)], watchLines(p), active ? progressView(p) : [faceView(p), s.doing && h('div', { class: 'jobname' }, doingOf(p)), on && !s.working && s.state !== 'error' && !p.is_out && nextView(p)])),
       on && s.slots?.length > 0 && at(4, 'filament', k(s.slots, s.canLoad, s.canUnload, s.humidity, s.dryers, idle, s.state, spools), () => filamentPanel(p)),
       on && s.hotends?.length > 1 && at(8, 'hotends', k(s.hotends), () => hotendsPanel(p)),

@@ -188,18 +188,30 @@ function skipDialog(p) {
   });
 }
 
+const can = () => ['owner', 'operator'].includes(app.me.role);
+/** Takes a message off every screen. A print error is cleared on the printer as well. */
+const hush = (p, error) => act(async () => {
+  const r = await api('POST', `/api/printers/${p.id}/dismiss`, { error });
+  toast(r.cleared ? 'Dismissed, and cleared on the printer.' : 'Dismissed. It comes back if the printer raises it again later.');
+});
+function hushedDialog(p) {
+  show('Dismissed alerts', h('div', { class: 'stack' }, h('p', { class: 'dim' }, `${p.name} still reports these. They go away by themselves once the cause is gone.`),
+    h('ul', { class: 'tapes' }, (p.status.hushed || []).map(e => h('li', { class: 'row' }, h('p', { class: 'grow' }, e), can() && h('button', { onclick: act(async () => { await api('POST', `/api/printers/${p.id}/dismiss`, { error: e, on: false }); dialog.close(); }) }, 'Show again'))))),
+  h('button', { onclick: () => dialog.close() }, 'Close'));
+}
 export function problems(p) {
   const s = p.status;
   return [
     s.message && h('p', { class: 'dim' }, s.message),
     app.me.admin && (!s.online || s.controlLocked) && h('div', null, h('button', { onclick: () => checkPrinter(p) }, 'Check connection')),
     s.controlLocked && h('p', { class: 'note' }, 'Developer Mode is off on this printer, so it will refuse pause, stop and start from here.'),
+    can() && s.errors?.length > 1 && h('div', null, h('button', { onclick: hush(p) }, `Dismiss all ${s.errors.length}`)),
     (s.errors || []).map(e => {
       const code = /[0-9A-F]{4}(?:_[0-9A-F]{4}){3}/.exec(e)?.[0];
-      return h('div', { class: 'note stack' }, h('p', null, e, code && p.model === 'x1c' && [' ', h('a', { href: `https://wiki.bambulab.com/en/x1/troubleshooting/hmscode/${code}`, target: '_blank', rel: 'noopener noreferrer' }, 'Bambu\'s wiki')]), errorHelpButton(p, e));
+      return h('div', { class: 'note stack' }, h('p', null, e, code && p.model === 'x1c' && [' ', h('a', { href: `https://wiki.bambulab.com/en/x1/troubleshooting/hmscode/${code}`, target: '_blank', rel: 'noopener noreferrer' }, 'Bambu\'s wiki')]), h('div', { class: 'row wrap' }, errorHelpButton(p, e), can() && h('button', { onclick: hush(p, e) }, 'Dismiss')));
     }),
-    (s.canClear || s.canRestart) && h('div', { class: 'row' }, s.canClear && h('button', { onclick: control(p, 'clear') }, 'Clear this error'),
-      s.canRestart && h('button', { onclick: () => ask(`Restart the software on ${p.name}?`, 'Do this once the cause is fixed. The printer is unavailable for about a minute.', 'Restart', () => send(p, 'restart')) }, 'Restart printer software')),
+    s.hushed?.length > 0 && h('div', { class: 'row between wrap' }, h('span', { class: 'dim small' }, `${s.hushed.length} dismissed ${s.hushed.length === 1 ? 'alert' : 'alerts'}`), h('button', { class: 'link small', onclick: () => hushedDialog(p) }, 'Show')),
+    s.canRestart && h('div', { class: 'row' }, h('button', { onclick: () => ask(`Restart the software on ${p.name}?`, 'Do this once the cause is fixed. The printer is unavailable for about a minute.', 'Restart', () => send(p, 'restart')) }, 'Restart printer software')),
   ].flat().filter(Boolean);
 }
 

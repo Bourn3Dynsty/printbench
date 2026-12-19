@@ -75,7 +75,7 @@ export class Desktop {
     if (m.do === 'hello') { this.online = true; this.told = false; this.say(`Connected to ${this.config.url}`); return; }
     if (m.do === 'replaced') { this.replaced = true; return; }
     if (m.do === 'alert') { if (!process.env.PRINT_BENCH_APP && (this.config.alerts !== false && !this.service)) this.notify(String(m.title || 'Print Bench'), String(m.body || '')); return; }
-    this.act(m).then(result => this.call('/desktop/done', JSON.stringify({ ref: m.ref, result })), e => this.call('/desktop/done', JSON.stringify({ ref: m.ref, error: e.again ? 'The model could not be fetched.' : e.message }))).catch(() => {});
+    this.act(m).then(result => this.call('/desktop/done', JSON.stringify({ ref: m.ref, result })), e => this.call('/desktop/done', JSON.stringify({ ref: m.ref, error: e.again ? 'The model could not be fetched.' : e.message, ...(e.detail && { detail: e.detail }) }))).catch(() => {});
   }
   async act(m) {
     if (this.service && !['slice', 'choices'].includes(m.do)) throw new UserError('The slicer on the server only slices.');

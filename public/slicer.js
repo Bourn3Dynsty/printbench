@@ -1,5 +1,5 @@
 // Slicing a small model from a page or a phone: pick a printer, a quality and a spool, then print the result.
-import { h, api, open, show, dialog, field, select, toast } from './ui.js';
+import { h, api, act, open, show, dialog, field, select, toast } from './ui.js';
 import { app, time, grams, icon, iconButton, thumb, isFree, stateOf } from './common.js';
 import { fitting } from './queue.js';
 import { startDialog, queueDialog } from './jobs.js';
@@ -98,20 +98,21 @@ export function waitDialog(id, name, go = false) {
   const box = h('div', { class: 'stack' }), job = () => app.data.slices.find(x => x.id === id), p = () => app.data.printers.find(x => x.id === job()?.printerId);
   show('Slicing', box, h('button', { onclick: () => dialog.close() }, 'Close'));
   const end = dialog.querySelector('.row.end'), title = dialog.querySelector('h2');
-  box.replaceChildren(h('p', { role: 'status' }, h('progress', { 'aria-label': 'Slicing' })), h('p', { class: 'dim' }, `${job()?.name || name || 'Your model'} is being sliced. You can close this: the result shows up under Files.`));
+  const now = h('p', { role: 'status' });
+  box.replaceChildren(h('p', null, h('progress', { 'aria-label': 'Slicing' })), now, h('p', { class: 'dim' }, `${job()?.name || name || 'Your model'} is being sliced. You can close this: the result shows up under Files.`));
   const look = setInterval(() => {
     if (!box.isConnected) return clearInterval(look); // closed
     const j = job();
-    if (j?.state === 'busy') return;
+    if (j?.state === 'busy') { const t = j.fixing ? `${j.fixing}…` : ''; if (t && now.textContent !== t) now.textContent = t; return; }
     const f = j && app.data.files.find(x => x.id === j.fileId);
     if (j?.state === 'done' && !f) return; // the list follows in a moment
     clearInterval(look);
-    if (!f) { title.textContent = 'That did not work'; box.replaceChildren(h('p', { class: 'note', role: 'status' }, j?.error || 'The slicing was lost. Try again.')); return; }
+    if (!f) { title.textContent = 'That did not work'; box.replaceChildren(h('p', { class: 'note', role: 'status' }, j?.error || 'The slicing was lost. Try again.'), ...(j ? fixView(j, id2 => waitDialog(id2, j.name, go)) : [])); return; }
     const pl = f.meta.plates[0], pr = p();
-    if (go === 'queue') return queueDialog(f); // straight on to the queue, as asked
-    if (go && pr) return printNow(f, pl.index, pr); // straight on to the print sheet, as asked
+    if (go === 'queue' && !j.fixed) return queueDialog(f); // straight on to the queue, as asked
+    if (go && pr && !j.fixed) return printNow(f, pl.index, pr); // straight on to the print sheet, as asked
     title.textContent = 'Ready to print';
-    box.replaceChildren(h('div', { class: 'now' }, thumb(f.id, pl.index, pl.thumb), h('div', null, h('h3', null, f.name), h('p', { class: 'dim num', role: 'status' }, [pl.seconds && `about ${time(pl.seconds)}`, pl.grams && grams(pl.grams)].filter(Boolean).join(', ')))),
+    box.replaceChildren(fixView(j) || '', h('div', { class: 'now' }, thumb(f.id, pl.index, pl.thumb), h('div', null, h('h3', null, f.name), h('p', { class: 'dim num', role: 'status' }, [pl.seconds && `about ${time(pl.seconds)}`, pl.grams && grams(pl.grams)].filter(Boolean).join(', ')))),
       layerView(f, pl.index, { small: true }), h('div', { class: 'row between wrap' }, h('p', { class: 'dim small' }, 'Look through the layers before the first print of a model, and stay with the printer for the first layer.'), h('button', { onclick: () => layerDialog(f, pl.index) }, h('span', { class: 'row' }, icon('layers'), 'Larger'))));
     dialog.className = 'slicing';
     end.prepend(h('button', { onclick: () => queueDialog(f) }, 'Add to queue'));
@@ -141,6 +142,14 @@ export async function printNow(f, plate, p) {
   } catch (e) { toast(e.message); }
 }
 
+/** What Claude did about a model that would not slice, and what you can still do. */
+function fixView(j, then) {
+  const again = what => act(async () => { const r = await api('POST', `/api/slices/${j.id}/again`, { what }); then(r.id); }), able = ['owner', 'operator'].includes(app.me.role);
+  if (j.state === 'done') return j.fixed?.length > 0 && h('div', { class: 'note good stack' }, h('p', null, h('b', null, 'Claude got it to slice. '), j.why), h('p', null, 'Changed: ', j.fixed.join(', '), '. Look through the layers before you print.'));
+  return [j.why && h('p', null, h('b', null, 'What is wrong: '), j.why), j.tried?.length > 0 && h('p', { class: 'dim small' }, `Claude tried: ${j.tried.join(', ')}.`), j.advice && h('p', null, j.advice),
+    able && h('div', { class: 'row wrap' }, j.offer && h('button', { class: 'primary', onclick: again('offer') }, j.offer.text), app.data.ai.ready && !j.why && h('button', { onclick: again('fix') }, 'Let Claude fix it'))].filter(Boolean);
+}
 /** What is being sliced, at the top of Files. */
-export const sliceStrip = () => app.data.slices.length > 0 && h('section', { class: 'panel', 'aria-label': 'Slicing' }, h('ul', { class: 'tapes' }, app.data.slices.map(s => h('li', { class: 'row' }, h('div', { class: 'grow' }, h('p', { class: 'clip' }, s.name), h('p', { class: s.state === 'failed' ? 'due small' : 'dim small' }, s.state === 'busy' ? `Slicing on ${placed(s.where)}${s.recipe ? `, with ${s.recipe}` : ''}…` : s.state === 'done' ? `Sliced for ${app.data.printers.find(p => p.id === s.printerId)?.name || 'your printer'}` : s.error)),
-  s.state === 'done' && h('button', { onclick: () => waitDialog(s.id, s.name) }, 'Open'), s.state !== 'busy' && iconButton('close', `Dismiss ${s.name}`, () => api('DELETE', `/api/slices/${s.id}`).catch(e => toast(e.message)), { small: true })))));
+const sliceLine = s => (s.state === 'busy' ? s.fixing ? `${s.fixing}…` : `Slicing on ${placed(s.where)}${s.recipe ? `, with ${s.recipe}` : ''}…` : s.state === 'done' ? `Sliced for ${app.data.printers.find(p => p.id === s.printerId)?.name || 'your printer'}${s.fixed?.length ? `. Claude changed ${s.fixed.join(', ')}` : ''}` : s.error);
+export const sliceStrip = () => app.data.slices.length > 0 && h('section', { class: 'panel', 'aria-label': 'Slicing' }, h('ul', { class: 'tapes' }, app.data.slices.map(s => h('li', { class: 'row' }, h('div', { class: 'grow' }, h('p', { class: 'clip' }, s.name), h('p', { class: s.state === 'failed' ? 'due small' : 'dim small' }, sliceLine(s))),
+  s.state !== 'busy' && h('button', { onclick: () => waitDialog(s.id, s.name) }, s.state === 'done' ? 'Open' : 'Details'), s.state !== 'busy' && iconButton('close', `Dismiss ${s.name}`, () => api('DELETE', `/api/slices/${s.id}`).catch(e => toast(e.message)), { small: true })))));

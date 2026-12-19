@@ -653,6 +653,9 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
       if (at('POST', '/api/ideas/forget')) { manager.forgetSearches(session?.person || ''); return ok(); }
       if (is('POST', 'printers', 'plate')) { onlyHere(); await manager.savePlate(id, !!b.other); return ok(); }
       if (is('POST', 'printers', 'rename')) { onlyHere(); manager.renamePrinter(id, b.name); return ok(); }
+      if (is('POST', 'printers', 'dismiss')) return json(res, 200, await manager.dismissErrors(id, { error: b.error === undefined ? undefined : String(b.error), on: b.on !== false }));
+      if (is('POST', 'slices', 'again')) return json(res, 200, { id: await manager.againSlice(id, b.what) });
+      if (at('POST', '/api/ai/slicefix')) { onlyHere(); manager.scout.keep({ slicefix: !!b.on }); return ok(); }
       if (is('POST', 'printers', 'errorhelp')) return json(res, 200, await manager.helpWithError(id, b.error, { again: !!b.again, question: b.question }));
       if (is('POST', 'jobs', 'advice')) return json(res, 200, await manager.advise(id, { question: b.question }));
       if (at('POST', '/api/ai/daily')) { onlyHere(); manager.scout.setDaily(b.on, b.every, b.cap); return ok(); }

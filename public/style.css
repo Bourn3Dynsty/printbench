@@ -1395,3 +1395,4 @@ dialog.mk-page { width: min(1240px, calc(100vw - 32px)); padding: 24px; } .mk-x 
   dialog.mk-page { width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border: 0; border-radius: 0; padding: 16px 16px calc(24px + env(safe-area-inset-bottom)); } .mk-x { margin: 8px 8px -44px 8px; } .mk-right > div:first-child, .mk-right > h2:first-child { padding-right: 0; }
   .mk-top .mk-topics { flex-wrap: nowrap; overflow-x: auto; padding: 1px; } .mk-top .topic { flex: none; } .mk-top .mk-topics form { flex: 0 0 250px; order: -1; }
 }
+.note.good { background: var(--good-bg); color: var(--good); } .note.good p { margin: 0; }
