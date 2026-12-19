@@ -51,7 +51,7 @@ function picker(catalog, start, onPick) {
 }
 
 /** loaded is a filled slot { p, s } to start from, if the printer already knows what is in it. */
-export async function spoolDialog(data, s, loaded, { done } = {}) {
+export async function spoolDialog(data, s, loaded, { done, brand = '' } = {}) {
   const catalog = s ? null : await loadCatalog();
   const places = [['', 'On the shelf']];
   for (const p of data.printers) for (const sl of p.status.slots || []) places.push([`${p.id}:${sl.id}`, `${p.name}, ${sl.label}`]);
@@ -88,7 +88,7 @@ export async function spoolDialog(data, s, loaded, { done } = {}) {
   let choice = null;
   if (catalog) {
     let last = ''; try { last = localStorage.brand || ''; } catch { /* private window */ }
-    const start = loaded ? { ...matchSlot(catalog, loaded.s, data.models[loaded.p.model].bambu), color: loaded.s.color } : { brand: last || 'Bambu Lab', material: 'PLA', row: null };
+    const start = loaded ? { ...matchSlot(catalog, loaded.s, data.models[loaded.p.model].bambu), color: loaded.s.color } : { brand: brand || last || 'Bambu Lab', material: 'PLA', row: null };
     choice = picker(catalog, start, pick);
   }
   showTemps();

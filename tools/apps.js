@@ -54,13 +54,14 @@ function android() {
   const tool = (n, args) => run(java('java'), ['-cp', path.join(tools, 'lib', n === 'd8' ? 'd8.jar' : 'apksigner.jar'), n === 'd8' ? 'com.android.tools.r8.D8' : 'com.android.apksigner.ApkSignerTool', ...args]);
   const [a, b, c] = VERSION.split('.').map(Number), code = a * 1e6 + b * 1000 + c;
   fs.cpSync(path.join(src, 'res'), at('res'), { recursive: true });
+  fs.cpSync(path.join(src, 'assets'), at('assets'), { recursive: true }); for (const f of ['viewfinder.js', 'barcode.js']) fs.copyFileSync(path.join(ROOT, 'public', f), at(`assets/${f}`)); // the scanner, the same as in a browser
   for (const [name, size] of [['mdpi', 48], ['hdpi', 72], ['xhdpi', 96], ['xxhdpi', 144], ['xxxhdpi', 192]]) { fs.mkdirSync(at(`res/mipmap-${name}`), { recursive: true }); fs.writeFileSync(at(`res/mipmap-${name}/logo.png`), png(size, rounded(size))); }
   fs.mkdirSync(at('res/drawable-nodpi'), { recursive: true }); fs.writeFileSync(at('res/drawable-nodpi/square.png'), png(432, raster(432)));
   // The small white one for the status bar: the same bars, cut closer.
   const bar = ([x, y, w, t = L.h]) => `M${x - 96 + t / 2},${y - 105}h${w - t}a${t / 2},${t / 2} 0 0 1 0,${t}h${t - w}a${t / 2},${t / 2} 0 0 1 0,${-t}z`;
   fs.mkdirSync(at('res/drawable'), { recursive: true }); fs.writeFileSync(at('res/drawable/small.xml'), `<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="320" android:viewportHeight="320"><path android:fillColor="#ffffff" android:pathData="${[...L.layers, L.plate].map(bar).join('')}"/></vector>`);
   run(path.join(tools, `aapt2${exe}`), ['compile', '--dir', at('res'), '-o', at('res.zip')]);
-  run(path.join(tools, `aapt2${exe}`), ['link', '-o', at('bare.apk'), '-I', jar, '--manifest', path.join(src, 'AndroidManifest.xml'), '--java', at('gen'), '--min-sdk-version', '29', '--target-sdk-version', '35', '--version-code', String(code), '--version-name', VERSION, '--auto-add-overlay', at('res.zip')]);
+  run(path.join(tools, `aapt2${exe}`), ['link', '-o', at('bare.apk'), '-A', at('assets'), '-I', jar, '--manifest', path.join(src, 'AndroidManifest.xml'), '--java', at('gen'), '--min-sdk-version', '29', '--target-sdk-version', '35', '--version-code', String(code), '--version-name', VERSION, '--auto-add-overlay', at('res.zip')]);
   fs.mkdirSync(at('classes')); fs.mkdirSync(at('dex'));
   run(java('javac'), ['-encoding', 'UTF-8', '-source', '17', '-target', '17', '-Xlint:-options', '-classpath', jar, '-d', at('classes'), ...under(path.join(src, 'src')), ...under(at('gen'))]);
   tool('d8', ['--release', '--min-api', '29', '--lib', jar, '--output', at('dex'), ...under(at('classes'))]);

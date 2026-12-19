@@ -280,6 +280,10 @@ for (const [k, list] of [['u1', { connect: 1, slots: 1, light: 1, camera: 1, sen
   m.db.run("INSERT INTO trials (shape_id, thing, printer_id, reason, change, title, data, state, good, at, ended) VALUES (NULL, 'shelf bracket', ?, 'Spaghetti', 'support', 'Tree supports', '{\"support\":\"tree\"}', 'kept', 1, ?, ?)", ids.h2c, Date.now() - 9 * DAY, Date.now() - 8 * DAY);
   await m.learnTick(); await m.dryTick();
 }
+{ // Two closed boxes, and a pretend reader for labels.
+  m.addSpools({ ...m.boxOf('6975337030041').list[0], remaining: 1000, count: 2, sealed: true, place: 'Shelf' });
+  const real = m.askAi.bind(m); m.askAi = q => (/label on a closed box/.test(q.system) ? Promise.resolve({ cost: 0.01, data: { readable: true, brand: 'MarsWork', product: 'PLA Matte', material: 'PLA', color: 'Apple Green', hex: '#76CD26', grams: 1000, refill: false, barcode: '0850069227999', sure: 'high' } }) : real(q));
+}
 app.local.listen(port, '127.0.0.1', () => console.log(`Demo with pretend printers: http://localhost:${port}\nA friend's page: http://localhost:${port}${process.env.DEMO_FRIEND}`));
 process.on('exit', () => { m.close(); try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* Windows may still hold a file */ } });
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => process.exit());

@@ -1261,7 +1261,7 @@ body.dragging [data-printer] { outline: 2px dashed color-mix(in srgb, var(--acce
 .queue > li.row { display: flex; align-items: center; gap: 12px; } .queue > li.row > .grow { min-width: 0; }
 
 /* ---- scanning, nozzles, quotes, cleaning up, the forecast and failure patterns */
-.scanview { width: 100%; max-height: 46vh; object-fit: cover; border-radius: 8px; background: #000; }
+
 .slotlist { max-height: 46vh; overflow: auto; gap: 6px; }
 .slotlist .row { min-width: 0; }
 .nozzles { margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--line); }

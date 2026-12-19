@@ -23,7 +23,7 @@ import { homePage, homeKey } from './home.js';
 import { projectsPage, projectsKey, projectDialog } from './projects.js';
 import { wallPage, wallKey, stayAwake } from './wall.js';
 import { searchDialog } from './search.js';
-import { scanReady } from './scan.js';
+import { scanReady, startScan } from './scan.js';
 import { nozzlesDue } from './wear.js';
 import { openAsks, runs } from './asks.js';
 import { spoolDialog } from './spools.js';
@@ -162,7 +162,7 @@ function drawHead(p) {
     baseTitle = `${title} · Print Bench`;
     const all = app.data.printers, at = p ? all.findIndex(x => x.id === p.id) : 0, hop = (pic, word, by) => { const to = all[(at + by + all.length) % all.length]; return iconButton(pic, `${word}: ${to.name}`, () => app.go(`printer/${to.id}`), { small: true, cls: 'bare' }); };
     $('#title').replaceChildren(...[(p || pr) && iconButton('back', p ? 'Back to printers' : 'Back to projects', () => app.go(p ? 'printers' : 'projects'), { small: true }), p && all.length > 1 && [hop('left', 'Previous printer', -1), hop('right', 'Next printer', 1)], h('div', { class: 'grow' }, h('div', { class: 'row' }, !p && !pr && h('span', { class: 'ticon', 'aria-hidden': 'true' }, icon(tab)), h('h1', null, title), p && app.me.admin && iconButton('edit', `Rename ${p.name}`, () => renameDialog(p), { small: true })), h('p', { class: 'dim', id: 'sub' }))].flat().filter(Boolean));
-    $('#actions').replaceChildren(...[...(p || pr ? [] : [tab === 'printers' && app.data.printers.length > 1 && iconButton('all', 'All printers', allDialog), tab === 'filament' && app.data.spools.length > 0 && iconButton('label', 'Labels', () => labelDialog(app.data.spools)),
+    $('#actions').replaceChildren(...[...(p || pr ? [] : [tab === 'printers' && app.data.printers.length > 1 && iconButton('all', 'All printers', allDialog), tab === 'filament' && runs() && h('button', { class: 'with', onclick: () => startScan() }, icon('scan'), 'Scan'), tab === 'filament' && app.data.spools.length > 0 && iconButton('label', 'Labels', () => labelDialog(app.data.spools)),
       page.add && (runs() || (tab === 'files' && app.me.role === 'member')) && (!page.admin || app.me.admin) && iconButton('plus', page.add[0], page.add[1], { cls: 'primary' })])].filter(Boolean));
   }
   if ($('#sub').textContent !== sub) $('#sub').textContent = sub;

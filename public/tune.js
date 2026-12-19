@@ -33,7 +33,8 @@ export function testDialog(kind = 'heat', printerId) {
 }
 
 /** The longest side at most 1568 dots, which is all the AI uses. */
-async function small(file) {
+/** A photo made small enough to send, turned upright. */
+export async function small(file) {
   const img = await createImageBitmap(file), by = Math.min(1, 1568 / Math.max(img.width, img.height)), c = h('canvas'); c.width = Math.round(img.width * by); c.height = Math.round(img.height * by);
   c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); return new Promise((ok, no) => c.toBlob(b => (b ? ok(b) : no(new Error('That picture could not be read.'))), 'image/jpeg', 0.88));
 }

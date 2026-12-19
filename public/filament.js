@@ -13,7 +13,7 @@ import { runoutPanel } from './runout.js';
 import { tunePanel } from './tune.js';
 import { dryingPanel, dampText } from './better.js';
 import { leftoverPanel, leftoverDialog } from './leftover.js';
-import { scanDialog, stickerFor } from './scan.js';
+import { stickerFor } from './scan.js';
 
 const read = (k, d) => { try { return localStorage.getItem(k) || d; } catch { return d; } };
 const keep = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private window */ } };
@@ -86,6 +86,7 @@ function moreDialog(s, all) {
     !more && item('files', 'What can I print with the rest?', () => leftoverDialog(s)),
     !more && item('filament', 'Weigh it', () => weighDialog(s)),
     !more && item('scan', 'Put an NFC sticker on it', () => stickerFor(s)),
+    !more && s.sealed && !s.printer_id && item('projects', 'I opened it', act(async () => { await api('POST', `/api/spools/${s.id}/opened`, {}); dialog.close(); toast('From now on it counts as out in the air.'); })),
     !more && item('check', 'It was dried today', act(async () => { await api('POST', `/api/spools/${s.id}/dried`, {}); dialog.close(); toast('Noted.'); })),
     !more && item('trash', 'Delete', () => ask(`Delete ${s.name}?`, 'It is removed from your filament list.', 'Delete spool', () => api('DELETE', `/api/spools/${s.id}`)))), h('button', { onclick: () => dialog.close() }, 'Close'));
 }
@@ -170,6 +171,6 @@ export function filamentPage() {
   draw();
   return [spoolmanPanel(), loadedPanel(), runoutPanel(), dryingPanel(), tunePanel(), leftoverPanel(), followPanel(), h('div', { class: 'find full' }, icon('search'), h('input', { type: 'search', 'aria-label': 'Search spools', placeholder: 'Search materials, colors or places', value: view.q, autocomplete: 'off', oninput: e => { view.q = e.target.value; draw(); } })),
     h('div', { class: 'row toolbar filters' }, select('sort', [['new', 'Newest'], ['name', 'Name'], ['low', 'Least left']], view.sort, { 'aria-label': 'Order', class: 'bytag', onchange: e => { view.sort = e.target.value; keep('spoolsort', view.sort); draw(); } }), select('where', [['', 'All places'], ...places.map(p => [p, p])], view.where, { 'aria-label': 'Place', class: 'bytag', onchange: e => { view.where = e.target.value; draw(); } }), h('span', { class: 'grow' }),
-      choices('View', [['groups', [icon('layers'), h('span', { class: 'sr' }, 'Grouped')]], ['spools', [icon('all'), h('span', { class: 'sr' }, 'Every spool')]], ['table', [icon('list'), h('span', { class: 'sr' }, 'Table')]]], view.as, v => { view.as = v; view.group = ''; keep('spoolview', v); app.render(true); }, 'choices dark'), h('button', { class: 'with', onclick: scanDialog }, icon('scan'), 'Scan'), iconButton('projects', 'Shelves, boxes and the whole list', () => placesDialog(p => { Object.assign(view, { q: '', brand: '', kind: '', where: p, low: false, group: '' }); app.render(true); })), h('button', { onclick: receive }, 'Filament received')),
+      choices('View', [['groups', [icon('layers'), h('span', { class: 'sr' }, 'Grouped')]], ['spools', [icon('all'), h('span', { class: 'sr' }, 'Every spool')]], ['table', [icon('list'), h('span', { class: 'sr' }, 'Table')]]], view.as, v => { view.as = v; view.group = ''; keep('spoolview', v); app.render(true); }, 'choices dark'), iconButton('projects', 'Shelves, boxes and the whole list', () => placesDialog(p => { Object.assign(view, { q: '', brand: '', kind: '', where: p, low: false, group: '' }); app.render(true); })), h('button', { onclick: receive }, 'Filament received')),
     top, brands, kinds, head, grid].filter(Boolean);
 }

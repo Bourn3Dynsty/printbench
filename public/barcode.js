@@ -39,6 +39,42 @@ export function readRuns(runs) {
   return '';
 }
 
+// Code 128, which some makers print next to or instead of the shop barcode. Six bars and gaps for each of 103 signs and three starts.
+export const SIGNS = '212222 222122 222221 121223 121322 131222 122213 122312 132212 221213 221312 231212 112232 122132 122231 113222 123122 123221 223211 221132 221231 213212 223112 312131 311222 321122 321221 312212 322112 322211 212123 212321 232121 111323 131123 131321 112313 132113 132311 211313 231113 231311 112133 112331 132131 113123 113321 133121 313121 211331 231131 213113 213311 213131 311123 311321 331121 312113 312311 332111 314111 221411 431111 111224 111422 121124 121421 141122 141221 112214 112412 122114 122411 142112 142211 241211 221114 413111 241112 134111 111242 121142 121241 114212 124112 124211 411212 421112 421211 212141 214121 412121 111143 111341 131141 114113 114311 411113 411311 113141 114131 311141 411131 211412 211214 211232'.split(' ').map(w => [...w].map(Number));
+function sign(runs, i) {
+  let sum = 0; for (let k = i; k < i + 6; k++) sum += runs[k];
+  let best = -1, off = 1.5;
+  for (let s = 0; s < SIGNS.length; s++) { let far = 0; for (let k = 0; k < 6 && far < off; k++) far += Math.abs(runs[i + k] / sum * 11 - SIGNS[s][k]); if (far < off) { off = far; best = s; } }
+  return [best, sum];
+}
+/** Like readRuns, for Code 128. Its last sign is a checksum over all the others. */
+export function read128(runs) {
+  for (let s = 1; s + 25 <= runs.length; s += 2) {
+    const [start, wide] = sign(runs, s); if (start < 103 || runs[s - 1] < wide / 11 * 4) continue;
+    const got = [start]; let i = s + 6;
+    while (i + 7 <= runs.length) {
+      let sum = 0; for (let k = i; k < i + 7; k++) sum += runs[k];
+      if (got.length > 2 && Math.abs(sum / wide * 11 - 13) < 1.5 && [2, 3, 3, 1, 1, 1, 2].every((w, k) => Math.abs(runs[i + k] / sum * 13 - w) < 0.7)) { i = -1; break; }
+      const [x, w] = sign(runs, i); if (x < 0 || x > 102 || Math.abs(w / wide - 1) > 0.25) break;
+      got.push(x); i += 6;
+    }
+    if (i !== -1) continue;
+    const check = got.pop(); if (got.reduce((a, x, k) => a + x * (k || 1), 0) % 103 !== check) continue;
+    let set = 'ABC'[start - 103], out = '', once = '';
+    for (const x of got.slice(1)) {
+      const now = once || set; once = '';
+      if (now === 'C') { if (x < 100) out += String(x).padStart(2, '0'); else if (x === 100) set = 'B'; else if (x === 101) set = 'A'; }
+      else if (x < 96) out += x < 64 || now === 'B' ? String.fromCharCode(x + 32) : '';
+      else if (x === 98) once = now === 'A' ? 'B' : 'A';
+      else if (x === 99) set = 'C';
+      else if (x === 100 && now === 'A') set = 'B';
+      else if (x === 101 && now === 'B') set = 'A';
+    }
+    if (out.length > 3) return out;
+  }
+  return '';
+}
+
 /** One line of brightness values as runs. Dark is what lies below the middle of the lightest and darkest point nearby, so a
  *  shadow does no harm. Where nothing nearby stands out, it is empty paper. Edges are placed between points. */
 export function runsOf(line) {
@@ -56,11 +92,13 @@ export function runsOf(line) {
   out.push(n - from); return out;
 }
 
-/** gray: brightness of each point, w by h. Tries lines across the picture in both directions. Two have to agree. */
-export function readGray(gray, w, h) {
+/** gray: brightness of each point, w by h. Tries lines across the picture in both directions. Two have to agree.
+ *  more: filled with the Code 128 codes seen on the way, and how often. */
+export function readGray(gray, w, h, more = null) {
   const seen = new Map(), hit = line => {
     const runs = runsOf(line); let code = readRuns(runs);
-    if (!code) { const back = runsOf(line.slice().reverse()); code = readRuns(back); }
+    const back = code ? null : runsOf(line.slice().reverse()); if (back) code = readRuns(back);
+    if (!code && more) { const x = read128(runs) || read128(back); if (x) more.set(x, (more.get(x) || 0) + 1); }
     if (!code) return '';
     seen.set(code, (seen.get(code) || 0) + 1); return seen.get(code) > 1 ? code : '';
   };
@@ -74,16 +112,18 @@ export function readGray(gray, w, h) {
 }
 
 let canvas;
-/** from: a picture or a video. Returns the code, or ''. */
-export function readImage(from, width, height, sizes = [1600, 900, 2600]) {
+/** from: a picture or a video. Returns the code, or ''. A Code 128 only counts when there is no shop barcode and takes says
+ *  it is one, because boxes also carry batch numbers. */
+export function readImage(from, width, height, sizes = [1600, 900, 2600], takes = () => true) {
+  const more = new Map();
   canvas ??= document.createElement('canvas');
   for (const most of sizes) {
     const by = Math.min(1, most / Math.max(width, height)), w = canvas.width = Math.round(width * by), h = canvas.height = Math.round(height * by), c = canvas.getContext('2d', { willReadFrequently: true });
     c.drawImage(from, 0, 0, w, h);
     const px = c.getImageData(0, 0, w, h).data, gray = new Uint8Array(w * h);
     for (let i = 0; i < gray.length; i++) gray[i] = (px[i * 4] * 3 + px[i * 4 + 1] * 6 + px[i * 4 + 2]) / 10;
-    const code = readGray(gray, w, h); if (code) return code;
+    const code = readGray(gray, w, h, more); if (code) return code;
     if (by === 1) break;
   }
-  return '';
+  return [...more].filter(([c, n]) => n > 1 && takes(c)).sort((a, b) => b[1] - a[1])[0]?.[0] || '';
 }

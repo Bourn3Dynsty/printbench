@@ -52,12 +52,14 @@ import android.view.WindowInsets;
 import android.view.inputmethod.EditorInfo;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -77,10 +79,11 @@ import org.json.JSONTokener;
 /** The page of your Print Bench server in an app of its own, and the screen to choose the server. See public/native.js. */
 public class MainActivity extends Activity {
   private static final int DARK = 0xff15191d, PANEL = 0xff22282e, INK = 0xffeef2f6, DIM = 0xffa0abb7, BLUE = 0xff2f7df6, BAD = 0xffff8f97;
-  private static final int PICK = 1, NOTIFY = 2, BATTERY = 3, SHOOT = 4;
+  private static final int PICK = 1, NOTIFY = 2, BATTERY = 3, SHOOT = 4, SCAN = 5, MAY_SHOOT = 6;
+  private static final String SCANNER = "https://appassets.androidplatform.net/"; // Google keeps this name free for pages inside an app
   private final Handler ui = new Handler(Looper.getMainLooper());
   private final List<String[]> waiting = new ArrayList<>(); // events for the page, kept until it says hello
-  private FrameLayout root; private WebView web; private View connect, lost, full; private WebChromeClient.CustomViewCallback fullDone;
+  private FrameLayout root; private WebView web, scanner; private String scanFor; private View connect, lost, full; private WebChromeClient.CustomViewCallback fullDone;
   private EditText address; private TextView said, why; private LinearLayout found; private Button go, find, cancel;
   private ValueCallback<Uri[]> picking; private String server, goTo, wanted, version = ""; private boolean pageUp, inFront, broken, tags; private Uri shot;
 
@@ -134,6 +137,11 @@ public class MainActivity extends Activity {
   }
   /** Opens the camera for one photo, such as of a barcode. Needs no permission, as the camera app takes it. */
   private boolean shoot() {
+    // An app that may ask for the camera has to ask before another app takes a photo for it, too.
+    if (!mayFilm()) { requestPermissions(new String[] {Manifest.permission.CAMERA}, MAY_SHOOT); return true; }
+    return shootNow();
+  }
+  private boolean shootNow() {
     try {
       dropShot(); ContentValues v = new ContentValues(); v.put(MediaStore.Images.Media.DISPLAY_NAME, "print-bench-scan.jpg"); v.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
       shot = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v); if (shot == null) return false;
@@ -143,6 +151,41 @@ public class MainActivity extends Activity {
   }
   /** The photo is only for reading the code, so it does not stay in the gallery. */
   private void dropShot() { Uri u = shot; shot = null; if (u != null) try { getContentResolver().delete(u, null, null); } catch (RuntimeException e) { /* already gone */ } }
+
+  // ---- the live scanner: a page that comes with the app, so it may use the camera whatever address your server has
+  private boolean mayFilm() { return checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED; }
+  private void scan(String what) { scanFor = what; if (mayFilm()) openScanner(); else requestPermissions(new String[] {Manifest.permission.CAMERA}, SCAN); }
+  private void scanned(String json) { closeScanner(); event("scanned", json); }
+  private void openScanner() {
+    if (scanner != null || scanFor == null || isDestroyed()) return;
+    WebView w = scanner = new WebView(this); w.setBackgroundColor(Color.BLACK);
+    WebSettings s = w.getSettings(); s.setJavaScriptEnabled(true); s.setMediaPlaybackRequiresUserGesture(false); s.setAllowFileAccess(false); s.setAllowContentAccess(false);
+    w.addJavascriptInterface(new ScanBridge(), "Scanner");
+    w.setWebViewClient(new WebViewClient() {
+      /** Only the files packed into the app are served, and nothing comes from the network. */
+      @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+        String url = r.getUrl().toString().replaceFirst("[?#].*$", ""), name = url.startsWith(SCANNER) ? url.substring(SCANNER.length()) : "";
+        if (name.matches("[a-z]+\\.(html|js)")) try { return new WebResourceResponse(name.endsWith("js") ? "text/javascript" : "text/html", "utf-8", getAssets().open(name)); } catch (IOException e) { /* below */ }
+        return new WebResourceResponse("text/plain", "utf-8", 404, "Not here", null, new java.io.ByteArrayInputStream(new byte[0]));
+      }
+      @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return true; }
+      @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) { scanned("{\"error\":\"The scanner stopped. Take a photo instead.\"}"); return true; }
+    });
+    w.setWebChromeClient(new WebChromeClient() {
+      @Override public void onPermissionRequest(PermissionRequest r) {
+        boolean ours = SCANNER.equals(r.getOrigin().toString().replaceFirst("/*$", "/")), film = java.util.Arrays.asList(r.getResources()).contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE);
+        if (ours && film && mayFilm()) r.grant(new String[] {PermissionRequest.RESOURCE_VIDEO_CAPTURE}); else r.deny();
+      }
+      @Override public android.graphics.Bitmap getDefaultVideoPoster() { return android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888); } // no play button before the picture comes
+    });
+    root.addView(w, new FrameLayout.LayoutParams(-1, -1)); w.requestFocus(); w.loadUrl(SCANNER + "scan.html#" + Uri.encode(scanFor));
+  }
+  private void closeScanner() { WebView w = scanner; scanner = null; scanFor = null; if (w == null) return; root.removeView(w); w.destroy(); web.requestFocus(); }
+  private final class ScanBridge {
+    @JavascriptInterface public void post(String json) {
+      ui.post(() -> { if (scanner == null) return; try { scanned(new JSONObject(json).toString()); } catch (JSONException e) { scanned("{\"closed\":true}"); } });
+    }
+  }
 
   // ---- NFC stickers. Only while the page asks for it, because paying with the phone does not work meanwhile.
   private NfcAdapter nfc() { NfcAdapter n = NfcAdapter.getDefaultAdapter(this); return n != null && n.isEnabled() ? n : null; }
@@ -184,10 +227,11 @@ public class MainActivity extends Activity {
     ui.removeCallbacks(again); ui.postDelayed(again, 5000);
   }
   @Override protected void onResume() { super.onResume(); inFront = true; web.onResume(); readTags(); if (lost.getVisibility() == View.VISIBLE) open(); if (pageUp) state(null); }
-  @Override protected void onPause() { inFront = false; CookieManager.getInstance().flush(); if (AlertService.signedOut) AlertService.update(this); android.content.Context c = getApplicationContext(); new Thread(() -> PrinterWidget.fetch(c)).start(); super.onPause(); }
+  @Override protected void onPause() { inFront = false; if (scanner != null) scanned("{\"closed\":true}"); CookieManager.getInstance().flush(); if (AlertService.signedOut) AlertService.update(this); android.content.Context c = getApplicationContext(); new Thread(() -> PrinterWidget.fetch(c)).start(); super.onPause(); }
   @Override protected void onStop() { web.onPause(); super.onStop(); }
-  @Override protected void onDestroy() { ui.removeCallbacksAndMessages(null); dropShot(); root.removeAllViews(); web.destroy(); super.onDestroy(); }
+  @Override protected void onDestroy() { ui.removeCallbacksAndMessages(null); dropShot(); closeScanner(); root.removeAllViews(); web.destroy(); super.onDestroy(); }
   @Override public void onBackPressed() {
+    if (scanner != null) { scanned("{\"closed\":true}"); return; }
     if (full != null) { fullDone.onCustomViewHidden(); return; }
     if (connect.getVisibility() == View.VISIBLE && cancel.getVisibility() == View.VISIBLE) { only(web); return; }
     if (web.getVisibility() == View.VISIBLE && web.canGoBack()) web.goBack(); else moveTaskToBack(true);
@@ -205,7 +249,7 @@ public class MainActivity extends Activity {
   private void state(String error) {
     try {
       String alerts = Server.alerts(this);
-      event("state", new JSONObject().put("version", version).put("server", server).put("pc", Build.MODEL).put("battery", unlimited()).put("nfc", nfc() != null).put("alerts", alerts == null ? JSONObject.NULL : new JSONObject(alerts)).putOpt("error", error));
+      event("state", new JSONObject().put("version", version).put("server", server).put("pc", Build.MODEL).put("battery", unlimited()).put("nfc", nfc() != null).put("scan", getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)).put("alerts", alerts == null ? JSONObject.NULL : new JSONObject(alerts)).putOpt("error", error));
     } catch (JSONException e) { throw new IllegalStateException(e); }
   }
   private void heard(String json) {
@@ -222,6 +266,7 @@ public class MainActivity extends Activity {
         }
         case "battery": startActivityForResult(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName())), BATTERY); break;
         case "nfc": { boolean on = m.optBoolean("on"); if (on != tags) { tags = on; readTags(); } break; }
+        case "scan": scan(new JSONObject().put("label", m.optBoolean("label")).putOpt("also", m.optJSONArray("also")).toString()); break;
         case "server": choose(); break;
         case "save": save(m.getString("name"), m.optString("type"), m.getString("data")); break;
         case "progress": break; // Android has no place for it
@@ -233,7 +278,11 @@ public class MainActivity extends Activity {
     android.content.SharedPreferences.Editor e = Server.memory(this).edit().putString("alerts", wanted); if (Server.alerts(this) == null) e.remove("since"); e.apply();
     AlertService.update(this); state(null);
   }
-  @Override public void onRequestPermissionsResult(int code, String[] what, int[] got) { if (code == NOTIFY && wanted != null) alertsOn(); }
+  @Override public void onRequestPermissionsResult(int code, String[] what, int[] got) {
+    if (code == NOTIFY && wanted != null) alertsOn();
+    if (code == SCAN && scanFor != null) { if (mayFilm()) openScanner(); else scanned("{\"error\":\"Print Bench may not use the camera. Allow it in Android's settings under Apps, Print Bench, Permissions. Or type the number.\"}"); }
+    if (code == MAY_SHOOT && picking != null && !(mayFilm() && shootNow())) try { startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), PICK); } catch (ActivityNotFoundException e) { picking.onReceiveValue(null); picking = null; }
+  }
   @Override protected void onActivityResult(int code, int result, Intent data) {
     if (code == BATTERY) { state(null); return; }
     if (code == SHOOT) {

@@ -9,6 +9,7 @@ const nameOf = id => app.data.printers.find(p => p.id === id)?.name || '';
 // ---- drying
 /** How damp a spool has become, for its card. Nothing while there is nothing to say. */
 export function dampText(s) {
+  if (s.sealed && !s.printer_id) return h('span', { class: 'pill', title: 'Not opened yet, so it does not get damp' }, 'Sealed');
   const x = app.data.drying?.spools[s.id]; if (!x || app.data.drying.mode === 'off' || x.pct < 70) return null;
   return h('span', { class: x.pct >= 100 ? 'pill warn' : 'pill', title: `About ${x.pct}% of the time in the air that ${s.material || 'it'} stands` }, x.pct >= 100 ? 'Dry it first' : 'Getting damp');
 }
