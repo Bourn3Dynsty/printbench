@@ -1396,3 +1396,12 @@ dialog.mk-page { width: min(1240px, calc(100vw - 32px)); padding: 24px; } .mk-x 
   .mk-top .mk-topics { flex-wrap: nowrap; overflow-x: auto; padding: 1px; } .mk-top .topic { flex: none; } .mk-top .mk-topics form { flex: 0 0 250px; order: -1; }
 }
 .note.good { background: var(--good-bg); color: var(--good); } .note.good p { margin: 0; }
+/* Step-by-step guides */
+dialog.howto { width: min(760px, calc(100vw - 16px)); }
+.guide h3, .guide p { margin: 0; } .guide h3 { font-size: 18px; }
+.gd-bar { display: flex; align-items: center; gap: 12px; position: sticky; top: -20px; z-index: 1; background: var(--panel); padding: 16px 0 8px; } .gd-bar progress { flex: 1; }
+.guide .gd-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.gd-steps > li { display: grid; grid-template-columns: 44px minmax(0, 1fr); border: 1px solid var(--line); border-radius: 12px; } .gd-steps > li.gd-now { border-color: var(--mark); box-shadow: inset 3px 0 0 var(--mark); } .gd-steps > li.gd-done { opacity: .65; }
+.gd-tick { display: grid; justify-items: center; align-content: start; gap: 6px; padding: 12px 0; cursor: pointer; } .gd-tick input { width: 20px; height: 20px; margin: 0; } .gd-tick span { color: var(--dim); font-size: 12px; }
+.gd-steps summary { padding: 12px 12px 12px 0; cursor: pointer; } .gd-steps summary b { margin-right: 8px; } .gd-steps details > .stack { padding: 0 12px 14px 0; gap: 10px; }
+.guide .gd-steps details ol { list-style: decimal; margin: 0; padding-left: 22px; display: grid; gap: 6px; } .gd-ok b { color: var(--good); } .gd-no b { color: var(--warn); }

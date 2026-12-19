@@ -111,7 +111,7 @@ test('AI help with a printer error: the facts around it, kept for a month, and s
   await m.helpAfterError(7, error); assert.equal(seen.length, 0, 'no key, nothing asked');
   m.scout.setKey(`sk-ant-api03-${'x'.repeat(40)}`); m.scout.setTips(true);
   const help = { summary: 'The cardboard refill spool drags in the AMS.', meaning: 'The AMS motor needed more force than allowed to pull filament.', now: 'Free the spool, then resume.', resume: 'after_fix',
-    causes: [{ cause: 'Cardboard spool rubbing', likelihood: 'high', why: 'No tag and nearly empty.' }], steps: [{ step: 'Spin the spool by hand', detail: 'It should turn freely.' }], prevent: ['Use a plastic spool ring'],
+    causes: [{ cause: 'Cardboard spool rubbing', likelihood: 'high', why: 'No tag and nearly empty.' }], time: '10 minutes', need: ['Side cutters'], safe: 'Hot nozzle.', steps: [{ step: 'Spin the spool by hand', where: 'printer', do: ['Open the AMS.', 'Turn the spool.'], check: 'It turns freely.', if_not: 'Use another spool.', act: 'none' }], prevent: ['Use a plastic spool ring'],
     sources: [{ title: 'Wiki', url: 'https://wiki.bambulab.com/en/x1/troubleshooting/hmscode/0701_2300_0002_0025' }, { title: 'Bad', url: 'https://evil.example/x' }] };
   answers.push({ stop_reason: 'pause_turn', content: [{ type: 'server_tool_use', id: 's1', name: 'web_search', input: { query: 'x' } }], usage: { input_tokens: 3000, output_tokens: 100, server_tool_use: { web_search_requests: 1 } }, container: { id: 'c9' } });
   answers.push({ stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 't1', name: 'report_help', input: help }], usage: { input_tokens: 5000, output_tokens: 900 } });
@@ -121,6 +121,7 @@ test('AI help with a printer error: the facts around it, kept for a month, and s
   assert.match(r.messages[0].content, /In slot B4/); assert.equal(seen[1].container, 'c9');
   assert.match(alerts.at(-1)[1], /What to do: AMS B slot 4 feed resistance/); assert.match(alerts.at(-1)[2], /Free the spool.*First try: Spin the spool by hand/);
   const kept = await m.helpWithError(7, error);
+  assert.deepEqual([kept.time, kept.need, kept.steps[0].do.length, kept.steps[0].where, kept.steps[0].act], ['10 minutes', ['Side cutters'], 2, 'printer', '']);
   assert.equal(kept.kept, true); assert.equal(seen.length, 2, 'kept, so not asked again');
   assert.deepEqual(kept.sources.map(s => s.title), ['Wiki'], 'only pages from the allowed sites');
   await assert.rejects(m.helpWithError(7, error, { again: true }), /just looked/);

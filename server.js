@@ -295,6 +295,7 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
       res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=31536000, immutable' }); // file numbers are never reused
       return res.end(fs.readFileSync(file));
     }
+    if (is('GET', 'slices', 'guide')) return json(res, 200, await manager.sliceGuideOf(id));
     if (is('GET', 'files', 'layers')) return json(res, 200, await manager.layerIndex(id, Number(url.searchParams.get('plate')) || 1));
     if (is('GET', 'files', 'layer')) {
       const body = await manager.layerBytes(id, Number(url.searchParams.get('plate')) || 1, Number(url.searchParams.get('n')) || 0);
@@ -654,6 +655,7 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
       if (is('POST', 'printers', 'plate')) { onlyHere(); await manager.savePlate(id, !!b.other); return ok(); }
       if (is('POST', 'printers', 'rename')) { onlyHere(); manager.renamePrinter(id, b.name); return ok(); }
       if (is('POST', 'printers', 'dismiss')) return json(res, 200, await manager.dismissErrors(id, { error: b.error === undefined ? undefined : String(b.error), on: b.on !== false }));
+      if (is('POST', 'slices', 'guide')) return json(res, 200, await manager.writeGuide(id, b.question));
       if (is('POST', 'slices', 'again')) return json(res, 200, { id: await manager.againSlice(id, b.what) });
       if (at('POST', '/api/ai/slicefix')) { onlyHere(); manager.scout.keep({ slicefix: !!b.on }); return ok(); }
       if (is('POST', 'printers', 'errorhelp')) return json(res, 200, await manager.helpWithError(id, b.error, { again: !!b.again, question: b.question }));

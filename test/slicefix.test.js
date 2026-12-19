@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Manager } from '../lib/manager.js';
-import { applyFixes, cleanFixes } from '../lib/slicefix.js';
+import { applyFixes, cleanFixes, fitOf } from '../lib/slicefix.js';
+import { GUIDES, printerGuide, sliceGuide } from '../public/guides.js';
 import { UserError } from '../lib/errors.js';
 import { make3mf } from './sims.js';
 import { hookStl } from './shape.js';
@@ -75,4 +76,25 @@ test('a dismissed printer error is gone until the printer raises it again later'
   say([]); m.db.run('UPDATE hushed SET gone = ?', Date.now() - 11 * 60000); m.hushed.clear(); say([hms]); assert.deepEqual(seen().errors, [hms], 'later it is news again');
   await m.dismissErrors(id, { error: hms }); await m.dismissErrors(id, { error: hms, on: false }); assert.deepEqual(seen().errors, [hms]);
   await assert.rejects(m.dismissErrors(id, { error: 'Something else' }), /no longer reports/);
+});
+
+test('every guide is complete, and messages find the right one', () => {
+  for (const make of [...GUIDES.slice, ...GUIDES.printer]) {
+    const g = make(); assert.ok(g.title && g.about && g.time && g.steps.length >= 2, g.title);
+    for (const s of g.steps) { assert.ok(s.step && s.do.length && s.do.every(x => /[.?]$/.test(x)), `${g.title}: ${s.step}`); assert.ok(['app', 'slicer', 'printer', 'pc'].includes(s.where)); }
+  }
+  const t = m => sliceGuide(m).title, p = m => printerGuide(m).title;
+  for (const [m, re] of [['The model does not fit on this printer. Make it smaller.', /does not fit/], ['Only 3 fit on one plate. Choose fewer copies.', /Not everything fits/], ['The slicer left out a part that is not fully on the plate. Move it', /not fully on/], ['There is nothing to slice on that plate.', /nothing to slice/],
+    ['The slicer says these settings do not go together.', /do not go together/], ['Bambu Studio could not slice this model. Open it in the slicer on your desktop to see why.', /could not work with/], ['Slicing took over 15 minutes, so it was stopped. Slice this one on your desktop.', /too long/], ["That desktop isn't connected. Check", /could not be reached/], ['???', /could not work with/]]) assert.match(t(m), re, m);
+  for (const [m, re] of [['AMS B slot 4 feed resistance is too high. Please avoid over-long filament tubes. (0701_2300_0002_0025)', /slot 4 of AMS B/], ['Printer alert 0701_2300_0002_0025', /slot 4 of AMS B/], ['AMS A Slot 2 filament has run out. Please insert a new filament. (0700_2100_0002_0001)', /run out/], ['The extruder may be clogged', /come out of the nozzle/], ['Possible spaghetti defects were detected', /camera/], ['The heatbed temperature is abnormal', /temperature/], ['Heater extruder not heating at expected rate', /software/], ['No MicroSD card', /file/], ['Homing failed on the X axis', /move/], ['Failed to cut the filament. Please check the cutter', /cutter/], ['Print error 0500_4003', /What to do/]]) assert.match(p(m), re, m);
+});
+test('the guide knows what fits, and Claude can write one for this model', async t => {
+  assert.deepEqual(fitOf([100, 50, 281], offer.area), { size: [100, 50, 281], room: [252, 252, 254], best: 90, lay: 0 });
+  assert.equal(fitOf([100, 100, 255], { ...offer.area, x1: 330, y1: 320 }).lay, 100); assert.equal(fitOf([20, 20, 20], offer.area).best, 1260);
+  assert.match(sliceGuide('The model does not fit', { printer: 'X1', ...fitOf([100, 50, 281], offer.area) }).steps.flatMap(s => s.do).join(' '), /27 mm too tall.*Set Size to 90%/);
+  const { m, run, refuse, answers, asked } = await bench(t); refuse.push(no('The model does not fit on this printer. Make it smaller.', 'height exceeds')); answers.push({ can_fix: false });
+  const j = await run(), a = await m.sliceGuideOf(j.id); assert.equal(a.guide, null); assert.equal(a.fit.room[2], 254); assert.equal(a.fit.size.length, 3); assert.equal(j.fit, undefined);
+  answers.push({ title: 'Too tall', about: 'x', time: '5 minutes', need: [], steps: [{ step: 'Shrink', where: 'app', do: ['Set Size to 90.', 7], check: 'ok', if_not: '', act: 'slice' }, { step: 'Odd', where: 'moon', do: 'no', act: 'format' }] });
+  const g = await m.writeGuide(j.id, 'I tried 95%'); assert.match(asked.at(-1), /height exceeds/); assert.match(asked.at(-1), /I tried 95%/); assert.deepEqual(g.steps[1], { step: 'Odd', where: '', do: [], check: '', if_not: '', act: '' });
+  assert.equal((await m.sliceGuideOf(j.id)).guide.title, 'Too tall'); await assert.rejects(m.writeGuide(999), /no longer/);
 });

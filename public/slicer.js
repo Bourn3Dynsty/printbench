@@ -9,6 +9,7 @@ import { pickFilament } from './match.js';
 import { saveRecipe } from './recipes.js';
 import { tunedHint } from './tune.js';
 import { lessonsFor } from './better.js';
+import { sliceGuideDialog } from './guide.js';
 
 /** The editor reads STL, OBJ and 3MF itself, so it works on any device. */
 export const canArrange = s => /\.(stl|obj|3mf)$/i.test(s.name);
@@ -142,14 +143,23 @@ export async function printNow(f, plate, p) {
   } catch (e) { toast(e.message); }
 }
 
+/** The guide for a failed slice, with buttons that do the steps in Print Bench. */
+function howTo(j) {
+  const s = app.data.shapes.find(x => x.id === j.shapeId), able = s && canSlice(s);
+  sliceGuideDialog(j, {
+    ...(able && { slice: () => sliceDialog(s, j.printerId), open: () => import('./programs.js').then(m => m.openShape(s)) }), ...(able && canArrange(s) && { arrange: () => import('./plate.js').then(m => { dialog.close(); m.plateEditor(s, { printerId: j.printerId }); }) }),
+    models: () => import('./library.js').then(m => { Object.assign(m.files, { kind: 'models', folder: null, q: s?.name || '' }); dialog.close(); if (location.hash === '#files') app.render(true); else app.go('files'); }),
+    ...(app.me.admin && { desktop: () => { dialog.close(); app.go('setup'); } }),
+  });
+}
 /** What Claude did about a model that would not slice, and what you can still do. */
 function fixView(j, then) {
   const again = what => act(async () => { const r = await api('POST', `/api/slices/${j.id}/again`, { what }); then(r.id); }), able = ['owner', 'operator'].includes(app.me.role);
   if (j.state === 'done') return j.fixed?.length > 0 && h('div', { class: 'note good stack' }, h('p', null, h('b', null, 'Claude got it to slice. '), j.why), h('p', null, 'Changed: ', j.fixed.join(', '), '. Look through the layers before you print.'));
   return [j.why && h('p', null, h('b', null, 'What is wrong: '), j.why), j.tried?.length > 0 && h('p', { class: 'dim small' }, `Claude tried: ${j.tried.join(', ')}.`), j.advice && h('p', null, j.advice),
-    able && h('div', { class: 'row wrap' }, j.offer && h('button', { class: 'primary', onclick: again('offer') }, j.offer.text), app.data.ai.ready && !j.why && h('button', { onclick: again('fix') }, 'Let Claude fix it'))].filter(Boolean);
+    h('div', { class: 'row wrap' }, able && j.offer && h('button', { class: 'primary', onclick: again('offer') }, j.offer.text), h('button', { onclick: () => howTo(j) }, 'Show me how to fix it'), able && app.data.ai.ready && !j.why && h('button', { onclick: again('fix') }, 'Let Claude fix it'))].filter(Boolean);
 }
 /** What is being sliced, at the top of Files. */
 const sliceLine = s => (s.state === 'busy' ? s.fixing ? `${s.fixing}…` : `Slicing on ${placed(s.where)}${s.recipe ? `, with ${s.recipe}` : ''}…` : s.state === 'done' ? `Sliced for ${app.data.printers.find(p => p.id === s.printerId)?.name || 'your printer'}${s.fixed?.length ? `. Claude changed ${s.fixed.join(', ')}` : ''}` : s.error);
 export const sliceStrip = () => app.data.slices.length > 0 && h('section', { class: 'panel', 'aria-label': 'Slicing' }, h('ul', { class: 'tapes' }, app.data.slices.map(s => h('li', { class: 'row' }, h('div', { class: 'grow' }, h('p', { class: 'clip' }, s.name), h('p', { class: s.state === 'failed' ? 'due small' : 'dim small' }, sliceLine(s))),
-  s.state !== 'busy' && h('button', { onclick: () => waitDialog(s.id, s.name) }, s.state === 'done' ? 'Open' : 'Details'), s.state !== 'busy' && iconButton('close', `Dismiss ${s.name}`, () => api('DELETE', `/api/slices/${s.id}`).catch(e => toast(e.message)), { small: true })))));
+  s.state === 'failed' && h('button', { onclick: () => howTo(s) }, 'How to fix it'), s.state !== 'busy' && h('button', { onclick: () => waitDialog(s.id, s.name) }, s.state === 'done' ? 'Open' : 'Details'), s.state !== 'busy' && iconButton('close', `Dismiss ${s.name}`, () => api('DELETE', `/api/slices/${s.id}`).catch(e => toast(e.message)), { small: true })))));
