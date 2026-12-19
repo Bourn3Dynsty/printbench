@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <string name="app">Print Bench</string>
+  <string name="widget">Printers</string>
+  <string name="widget_about">Progress, time left and which printer needs you</string>
+  <string name="widget_start">Open Print Bench to connect.</string>
   <color name="back">#2f7df6</color>
   <style name="App" parent="@android:style/Theme.DeviceDefault.DayNight">
     <item name="android:windowNoTitle">true</item>

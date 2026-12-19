@@ -5,6 +5,7 @@ import { keptView, camOpen, toggleCam } from './live.js';
 import { problems, nextView, allTags, pickDialog } from './jobs.js';
 import { printerArt } from './art.js';
 import { runs } from './asks.js';
+import { watchLines } from './watch.js';
 import { runOn, heatDialog, homeDialog, speedDialog } from './fleet.js';
 
 const read = (k, d) => { try { return localStorage.getItem(k) || d; } catch { return d; } };
@@ -89,7 +90,7 @@ function card(p) {
         !active && s.online && !s.working && s.state !== 'error' && !p.is_out && h('div', { class: 'nextbox' }, nextView(p)),
         active && waiting > 0 && h('button', { class: 'link small', onclick: open }, `${waiting} more in the queue`),
         s.online && tempTiles(s),
-        p.is_out === 1 && p.out_note && h('p', { class: 'note' }, p.out_note), heldText(p) && h('p', { class: 'note held' }, heldText(p)), p.watch?.flagged && h('p', { class: 'note' }, `The camera looks like a failed print (${p.watch.score}%). Check it.`), trouble)),
+        p.is_out === 1 && p.out_note && h('p', { class: 'note' }, p.out_note), heldText(p) && h('p', { class: 'note held' }, heldText(p)), p.watch?.flagged && h('p', { class: 'note' }, `The camera looks like a failed print (${p.watch.score}%). Check it.`), watchLines(p), trouble)),
     s.online && h('section', { class: 'block' }, label('Controls'), controls(p)),
     s.online && slots.length > 0 && h('section', { class: 'block' }, label('Filament', h('span', { class: 'dim' }, `${slots.filter(x => x.type).length} of ${slots.length} loaded`)), h('div', { class: 'inner' }, slotGroups(slots))),
     p.plug && h('section', { class: 'block' }, label('Power'), powerRow(p)),

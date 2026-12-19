@@ -1,4 +1,5 @@
 // Files in folders, the print history, and labels for spools.
+import { makerDialog } from './maker.js';
 import { h, api, open, ask, field, select, show, dialog, toast } from './ui.js';
 import { app, time, grams, thumb, icon, iconButton, table, choices } from './common.js';
 import { queueDialog } from './jobs.js';
@@ -13,6 +14,9 @@ import { finderPage } from './finder.js';
 import { offerButton } from './friendlinks.js';
 import { sliceStrip, printSheet } from './slicer.js';
 import { compareDialog } from './compare.js';
+import { cleanupDialog, hasCopies } from './cleanup.js';
+import { printersDialog } from './advice.js';
+import { labelBase, partLabels, passportDialog } from './passport.js';
 
 export const find = (label, value, oninput) => h('div', { class: 'find' }, icon('search'), h('input', { type: 'search', 'aria-label': label, placeholder: label, value, oninput: e => oninput(e.target.value), autocomplete: 'off' }));
 const has = (text, q) => q.toLowerCase().split(/\s+/).filter(Boolean).every(w => text.toLowerCase().includes(w));
@@ -25,7 +29,7 @@ const folders = () => [...new Set(shelf().map(f => f.folder).filter(Boolean))].s
 const folderDialog = f => open('Move to a folder', [h('p', { class: 'dim' }, f.name), field('Folder', h('input', { name: 'folder', maxlength: '40', value: f.folder, list: 'folders', placeholder: 'Leave blank for no folder', autocomplete: 'off' }), 'Pick one or type a new name.'),
   h('datalist', { id: 'folders' }, folders().map(x => h('option', { value: x })))], 'Move', d => api('POST', `/api/files/${f.id}`, { folder: d.get('folder') }));
 const fileCost = f => { const { prefs } = app.data; if (!priced(prefs)) return ''; const printer = fitting(f)[0]?.id, t = f.meta.plates.reduce((a, p) => a + costs(prefs, { grams: p.grams, seconds: p.seconds, printer }).total, 0); return t > 0 ? `about ${money(prefs, t)}` : ''; };
-const moreDialog = f => show(f.name, h('div', { class: 'stack' }, [fitting(f).length > 1 && ['all', 'Print on several printers', () => manyDialog(f)], ['projects', 'Add to a project', () => partDialog(null, f)], ['files', 'Move to a folder', () => folderDialog(f)],
+const moreDialog = f => show(f.name, h('div', { class: 'stack' }, [runs() && ['printers', 'Best printer for this', () => printersDialog(f)], fitting(f).length > 1 && ['all', 'Print on several printers', () => manyDialog(f)], ['projects', 'Add to a project', () => partDialog(null, f)], ['files', 'Move to a folder', () => folderDialog(f)],
   ['trash', 'Delete', () => ask(`Delete ${f.name}?`, 'It is removed from this app. Copies already on a printer stay there.', 'Delete file', () => api('DELETE', `/api/files/${f.id}`))]].filter(Boolean).map(([pic, t, fn]) => h('button', { class: 'line', onclick: fn }, h('span', { class: 'row' }, icon(pic), t))), app.me.admin && offerButton(f)), h('button', { onclick: () => dialog.close() }, 'Cancel'));
 /** The same file, added before this one. */
 const twinOf = f => f.hash && app.data.files.find(x => x.hash === f.hash && x.id < f.id);
@@ -51,10 +55,10 @@ export function filesPage() {
   const { inbox, desktops } = app.data, kinds = choices('Kind', [['sliced', ['Sliced files', h('span', { class: 'count' }, String(app.data.files.length))]], ['models', ['Models', h('span', { class: 'count' }, String(app.data.shapes.length))]], ['find', 'Find models']], files.kind, v => { files.kind = v; files.folder = null; app.render(true); }, 'tabs');
   if (files.kind === 'find') return [kinds, sliceStrip(), finderPage()].flat(3).filter(Boolean);
   draw();
-  return [kinds, sliceStrip(),
+  return [kinds, sliceStrip(), files.kind === 'models' && runs() && h('section', { class: 'panel makebar', 'aria-label': 'Make a part' }, h('div', { class: 'row between wrap' }, h('div', { class: 'grow' }, h('h2', null, 'Make a part'), h('p', { class: 'dim small' }, 'Say what you need, or start from a hook, a box or a spacer, and set the sizes.')), h('button', { class: 'primary', onclick: () => makerDialog() }, 'Make a part'))),
     inbox.bad.length > 0 && h('div', { class: 'note' }, h('p', null, 'Some files in the watched folder need a look:'), h('ul', null, inbox.bad.map(b => h('li', null, `${b.name}: ${b.why}`)))),
     desktops.filter(d => d.bad.length).map(d => h('div', { class: 'note' }, h('p', null, `Some files in the Print Bench folder on ${d.name} need a look:`), h('ul', null, d.bad.map(b => h('li', null, `${b.name}: ${b.why}`))))),
-    h('div', { class: 'tools' }, find('Search files', files.q, v => { files.q = v; draw(); }), select('sort', [['new', 'Newest first'], ['name', 'By name']], files.sort, { 'aria-label': 'Order', onchange: e => { files.sort = e.target.value; draw(); } })),
+    h('div', { class: 'tools' }, find('Search files', files.q, v => { files.q = v; draw(); }), select('sort', [['new', 'Newest first'], ['name', 'By name']], files.sort, { 'aria-label': 'Order', onchange: e => { files.sort = e.target.value; draw(); } }), !asks() && shelf().length > 1 && h('button', { class: 'with', onclick: cleanupDialog }, icon('trash'), hasCopies() ? 'Clean up copies' : 'Clean up')),
     h('div', { class: 'path' }, files.folder === null ? h('b', null, 'Your files') : [h('button', { class: 'link', onclick: () => { files.folder = null; app.render(true); } }, 'Your files'), icon('right'), h('b', null, files.folder)]), top, grid,
     h('div', { class: 'drop' }, h('p', null, 'Drop sliced files or models anywhere on this page'), h('p', { class: 'dim small' }, 'Bambu printers need .gcode.3mf, the Snapmaker U1 needs .gcode. ', app.me.admin && h('button', { class: 'link', onclick: () => app.go('setup') }, 'Send them straight from your slicer')))].flat().filter(Boolean);
 }
@@ -99,6 +103,7 @@ export function jobDialog(j) {
   open(j.name, [h('div', { class: 'now' }, f && thumb(f.id, j.plate, f.meta.plates.find(p => p.index === j.plate)?.thumb), h('dl', { class: 'facts grow' }, fact('Printer', j.printer), fact('Started', when(j.started)), fact('Ended', when(j.ended)), fact('Took', time((j.ended - j.started) / 1000)), fact('Filament', kinds || (used && grams(used))), fact('Cost', j.cost > 0 && money(app.data.prefs, j.cost)), fact('From', j.note || 'Print Bench'), fact('Asked for by', j.asked), fact('Started by', j.who))),
     j.film === 2 ? h('video', { class: 'film', src: `/api/jobs/${j.id}/film`, poster: `/api/jobs/${j.id}/photo`, controls: true, loop: true, playsinline: true, preload: 'metadata' }) : j.film === 1 && h('img', { class: 'film', src: `/api/jobs/${j.id}/photo`, alt: 'The print when it ended' }),
     j.film > 0 && h('div', { class: 'row' }, h('a', { href: `/api/jobs/${j.id}/${j.film === 2 ? 'film' : 'photo'}`, download: `${j.name}.${j.film === 2 ? 'mp4' : 'jpg'}` }, j.film === 2 ? 'Save the timelapse' : 'Save the picture'), h('button', { type: 'button', class: 'link', onclick: () => ask('Delete the pictures of this print?', "The print stays in your history. This can't be undone.", 'Delete pictures', () => api('DELETE', `/api/jobs/${j.id}/film`)) }, 'Delete')),
+    j.status !== 'cancelled' && h('div', { class: 'row' }, h('button', { type: 'button', onclick: () => passportDialog(j.id) }, 'Part passport'), runs() && h('button', { type: 'button', onclick: () => partLabels(j.id) }, 'Label for the part')),
     adviceBox(j),
     field('How it went', status), why, field('Your notes', h('textarea', { name: 'remark', maxlength: '300', rows: '2' }, j.remark))],
   'Save', d => api('POST', `/api/jobs/${j.id}/judge`, { status: d.get('status'), reason: d.get('reason'), remark: d.get('remark') }),
@@ -126,8 +131,7 @@ export function historyPage() {
 
 // ---- spool labels
 export async function labelDialog(spools) {
-  const st = await api('GET', '/api/setup').catch(() => ({}));
-  const base = (st.web ? st.url : st.phone?.on ? st.phone.url : '') || location.origin, near = /\/\/(localhost|127\.)/.test(base);
+  const { base, near } = await labelBase();
   let made;
   try { made = await Promise.all(spools.map(async s => [s, (await api('GET', `/api/qr?text=${encodeURIComponent(`${base}/#spool/${s.id}`)}`)).qr])); } catch (e) { toast(e.message); return; }
   show(spools.length === 1 ? 'Spool label' : `${spools.length} spool labels`, h('div', { class: 'stack' },

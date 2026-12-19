@@ -6,6 +6,7 @@ import { suits } from './queue.js';
 import { planNow } from './timeline.js';
 import { projectCard } from './projects.js';
 import { openAsks, runs } from './asks.js';
+import { askPanel } from './askbox.js';
 
 /** Everything a person could do right now, most pressing first: [picture, what, why, where to go, urgent]. */
 export function todo() {
@@ -52,13 +53,13 @@ export function homePage() {
   const tile = (label, value, note, tone) => h('div', { class: `tile t-${tone}` }, h('h3', null, label), h('p', { class: 'value' }, value), h('p', { class: 'dim small' }, note));
   const busy = printers.filter(p => ACTIVE.includes(p.status.state)), ends = busy.map(p => p.status.remaining).filter(x => x > 0), open = projects.filter(p => !p.closed), seconds = week.reduce((a, j) => a + Math.max(0, j.ended - (j.started ?? j.ended)) / 1000, 0);
   const row = p => { const s = p.status, on = ACTIVE.includes(s.state); return h('li', null, h('div', { class: 'row between' }, h('button', { class: 'title clip grow', onclick: () => app.go(`printer/${p.id}`) }, p.name), on && h('span', { class: 'num small' }, `${s.progress}%${s.remaining > 0 ? `, ${time(s.remaining)} left` : ''}`), stateOf(p)), on && h('progress', { max: 100, value: s.progress, 'aria-label': `${p.name} print progress` })); };
-  return [h('div', { class: 'tiles' },
+  return [askPanel(), h('div', { class: 'tiles' },
     tile('Printing now', `${busy.length} of ${printers.length}`, !busy.length ? 'Nothing is printing' : ends.length ? `Next one done ${clock(Math.min(...ends))}` : 'Getting started', 'blue'),
     tile('Waiting', String(app.data.waiting.reduce((a, w) => a + w.copies, 0) + app.data.jobs.filter(j => ['queued', 'sent'].includes(j.status)).length), 'Prints in every queue', 'amber'),
     tile('Last 7 days', String(week.length), week.length ? `${time(seconds)} of printing` : 'No prints ended', 'violet'),
     tile('Success', good + bad ? `${Math.round(good / (good + bad) * 100)}%` : '–', bad ? `${bad} failed in the last 7 days` : 'In the last 7 days', 'green')),
   h('div', { class: 'halves' },
-    h('section', { class: 'panel', 'aria-label': 'To do' }, h('h2', null, 'To do'), list.length ? h('ul', { class: 'todo' }, list.map(([pic, what, why, to, hot]) => h('li', null, h('button', { class: `line${hot ? ' hot' : ''}`, 'data-page': String(to).split('/')[0], onclick: () => app.go(to) }, icon(pic), h('div', { class: 'grow' }, what, h('small', null, why)), icon('right')))))
+    h('section', { class: 'panel', 'aria-label': 'To do' }, h('div', { class: 'row between' }, h('h2', null, 'To do'), h('button', { class: 'small', onclick: () => app.go('queue/day') }, 'Plan my day')), list.length ? h('ul', { class: 'todo' }, list.map(([pic, what, why, to, hot]) => h('li', null, h('button', { class: `line${hot ? ' hot' : ''}`, 'data-page': String(to).split('/')[0], onclick: () => app.go(to) }, icon(pic), h('div', { class: 'grow' }, what, h('small', null, why)), icon('right')))))
       : h('p', { class: 'dim' }, 'Nothing needs you right now.')),
     h('section', { class: 'panel', 'aria-label': 'Printers' }, h('h2', null, 'Printers'), h('ul', { class: 'mini' }, printers.map(row)), h('div', null, h('button', { onclick: () => app.go('wall') }, 'Open the wall screen')))),
   open.length > 0 && h('h2', { class: 'gap' }, 'Projects'), open.length > 0 && h('div', { class: 'grid small' }, open.slice(0, 4).map(projectCard))].filter(Boolean);

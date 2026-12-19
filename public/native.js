@@ -36,6 +36,28 @@ export async function saveBlob(blob, name) {
 
 // On Windows the page listens for alerts and hands them to the app, which shows them, also when its window is closed.
 // On Android the app listens by itself, because the page stops there when it is not in front.
+// It also remembers whether something was printing. When the server then stays silent for some minutes, it says so: a server
+// that is down can't send an alert about itself.
+const SILENT_MS = 4 * 60000;
+export function silenceWatch(tellUser) {
+  let names = [], gone = 0, told = false, mark = 0;
+  return {
+    /** Something was heard. now: what the printers are doing, when it was said. */
+    heard(now) {
+      if (now) names = now.filter(p => ['printing', 'preparing', 'paused'].includes(p.state)).map(p => p.name);
+      gone = 0; mark = 0;
+      if (told && now) { told = false; tellUser({ kind: 'problem', title: 'Print Bench answers again', body: names.length ? `Still printing: ${names.join(', ')}.` : 'Nothing is printing now.' }); }
+    },
+    /** Not reached. Only time spent trying counts, so a PC that slept doesn't raise the alarm when it wakes. */
+    failed(at = Date.now(), online = true) {
+      if (!online) { mark = 0; return; }
+      gone += mark ? Math.min(at - mark, 80000) : 0; mark = at;
+      if (told || !names.length || gone < SILENT_MS) return;
+      told = true; tellUser({ kind: 'problem', title: "Print Bench doesn't answer", body: `${names.join(' and ')} ${names.length === 1 ? 'was' : 'were'} printing when it was last heard, about ${Math.round(gone / 60000) + 1} minutes ago. Prints go on by themselves, but nobody is watching them. Check that the server is on.` });
+    },
+  };
+}
+const silence = silenceWatch(a => { if ((shell.alerts?.kinds || []).includes('problem')) tell({ do: 'alert', ...a }); });
 let line = null;
 export async function listenForAlerts() {
   if (native !== 'windows') return;
@@ -53,11 +75,11 @@ export async function listenForAlerts() {
       for (;;) {
         const { done, value } = await reader.read(); if (done) break;
         heard(); text += value; const lines = text.split('\n'); text = lines.pop();
-        for (const l of lines) if (l.trim()) { const a = JSON.parse(l); since = a.id; try { localStorage.setItem('alertSeen', String(since)); } catch { /* same */ } if (a.title) tell({ do: 'alert', ...a }); }
+        for (const l of lines) if (!l.trim()) silence.heard(); else { const a = JSON.parse(l); silence.heard(a.now); since = a.id; try { localStorage.setItem('alertSeen', String(since)); } catch { /* same */ } if (a.title) tell({ do: 'alert', ...a }); }
       }
     } catch { /* tried again below */ }
     clearTimeout(quiet); mine.signal.removeEventListener('abort', stop);
-    if (!mine.signal.aborted) await new Promise(r => setTimeout(r, 5000));
+    if (!mine.signal.aborted) { silence.failed(Date.now(), navigator.onLine); await new Promise(r => setTimeout(r, 5000)); }
   }
 }
 let was; onShell(s => { const k = JSON.stringify(s.alerts ?? null); if (k !== was) { was = k; listenForAlerts(); } });

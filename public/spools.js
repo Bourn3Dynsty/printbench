@@ -51,7 +51,7 @@ function picker(catalog, start, onPick) {
 }
 
 /** loaded is a filled slot { p, s } to start from, if the printer already knows what is in it. */
-export async function spoolDialog(data, s, loaded) {
+export async function spoolDialog(data, s, loaded, { done } = {}) {
   const catalog = s ? null : await loadCatalog();
   const places = [['', 'On the shelf']];
   for (const p of data.printers) for (const sl of p.status.slots || []) places.push([`${p.id}:${sl.id}`, `${p.name}, ${sl.label}`]);
@@ -105,10 +105,11 @@ export async function spoolDialog(data, s, loaded) {
     h('div', { class: 'pair' }, field('Empty spool (g)', empty, 'The spool by itself.'), field('Weight on a scale (g)', scale, 'Works out what is left.')),
     h('div', { class: 'pair' }, field('Where it is', select('where', places, where), 'Prints started here take their weight off the spool in that slot.'),
       !s && field('How many', h('input', { name: 'count', type: 'number', min: '1', max: '20', value: '1', required: true }), 'For a box of the same. The rest go on the shelf.')),
-  ], s ? 'Save' : 'Add spool', d => {
+  ], s ? 'Save' : 'Add spool', async d => {
     if (scale.value && !empty.value) throw new Error('Enter the weight of the empty spool too, or clear the scale weight.');
     const [printerId, slot] = d.get('where') ? d.get('where').split(':').map(Number) : [];
-    return api('POST', `/api/spools${s ? '/' + s.id : ''}`, { name: d.get('name'), material: d.get('material'), color: d.get('color'), total: +d.get('total'), remaining: +d.get('remaining'), empty: +d.get('empty'), price: +d.get('price') || 0, place: d.get('place'), note: d.get('note'), ...extra, printerId, slot, ...(!s && { count: +d.get('count') }) });
+    const made = { name: d.get('name'), material: d.get('material'), color: d.get('color'), total: +d.get('total'), remaining: +d.get('remaining'), empty: +d.get('empty'), price: +d.get('price') || 0, place: d.get('place'), note: d.get('note'), ...extra, printerId, slot, ...(!s && { count: +d.get('count') }) };
+    await api('POST', `/api/spools${s ? '/' + s.id : ''}`, made); await done?.(made); // done: for a barcode that was just scanned
   }, s && h('button', { type: 'button', class: 'danger', onclick: () => ask(`Delete ${s.name}?`, 'It is removed from your filament list.', 'Delete spool', () => api('DELETE', `/api/spools/${s.id}`)) }, 'Delete'));
   choice?.reveal();
 }

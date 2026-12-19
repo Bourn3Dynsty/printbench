@@ -34,3 +34,17 @@ export function pickFilament(slot, list) {
     
     || (words && (some.find(f => f.label.toLowerCase().startsWith(`${words} `) && /basic|general/i.test(f.label)) || some.find(f => f.label.toLowerCase().startsWith(`${words} `)))) || some.find(f => f.label.toLowerCase() === `generic ${type.toLowerCase()}`) || some.find(f => f.usual) || some.find(f => /^generic /i.test(f.label)) || some[0] || null;
 }
+
+/** A color in words, so it doesn't rest on telling two shades apart. */
+export function colorName(c) {
+  if (!/^#[0-9a-f]{6}/i.test(c || '')) return '';
+  const [r, g, b] = rgb(c).map(v => v / 255), max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2, d = max - min;
+  const s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+  if (l < 0.12) return 'Black';
+  if (s < 0.14 || d < 0.08) return l > 0.9 ? 'White' : l > 0.68 ? 'Light gray' : l > 0.38 ? 'Gray' : 'Dark gray';
+  let hue = d === 0 ? 0 : max === r ? 60 * (((g - b) / d) % 6) : max === g ? 60 * ((b - r) / d + 2) : 60 * ((r - g) / d + 4);
+  if (hue < 0) hue += 360;
+  if (hue >= 15 && hue < 48 && l < 0.42) return l < 0.25 ? 'Dark brown' : 'Brown';
+  const name = hue < 15 || hue >= 345 ? 'Red' : hue < 40 ? 'Orange' : hue < 68 ? 'Yellow' : hue < 160 ? 'Green' : hue < 195 ? 'Teal' : hue < 255 ? 'Blue' : hue < 290 ? 'Purple' : 'Pink';
+  return l < 0.28 ? `Dark ${name.toLowerCase()}` : l > 0.78 ? `Light ${name.toLowerCase()}` : name;
+}

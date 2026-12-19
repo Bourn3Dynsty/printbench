@@ -1,9 +1,11 @@
 // Projects: a set of prints that belong together, how many are done, when they are due and what they cost.
+import { orders, ordersPage, ordersKey } from './orders.js';
 import { h, api, act, open, ask, field, select, toast } from './ui.js';
-import { app, time, grams, thumb, icon, iconButton, dueText, dueField, dueFrom, dueClass } from './common.js';
+import { app, choices, time, grams, thumb, icon, iconButton, dueText, dueField, dueFrom, dueClass } from './common.js';
 import { costs, priced, quote, money } from './cost.js';
 import { fitting } from './queue.js';
 import { layerDialog } from './viewer.js';
+import { quotePanel } from './quote.js';
 
 const fileOf = x => app.data.files.find(f => f.id === x.file_id);
 const plateOf = x => fileOf(x)?.meta.plates.find(p => p.index === x.plate);
@@ -75,12 +77,17 @@ function detail(pr) {
     h('div', null, h('button', { class: ready && !pr.closed ? 'primary' : '', onclick: pr.closed || ready ? act(() => close(!pr.closed)) : () => ask(`Finish ${pr.name}?`, 'Some prints are not done. Its prints still waiting in the shared queue are removed.', 'Finish project', () => close(true)) }, pr.closed ? 'Open again' : 'Mark as finished'))),
   h('section', { class: 'panel', 'aria-label': 'Cost' }, h('h2', null, 'Cost'), priced(prefs) || pr.extra > 0 ? [h('dl', { class: 'facts' }, fact('Spent so far', money(prefs, pr.spent)), fact('Cost when done', `About ${money(prefs, total + pr.extra)}`), fact('Price to ask', money(prefs, quote(prefs, total, pr)))),
     h('p', { class: 'dim small' }, `${[`The price includes ${pr.minutes || 0} minutes of your work at ${money(prefs, prefs.labor)} an hour`, pr.extra > 0 && `${money(prefs, pr.extra)} of extra costs`, `a ${prefs.markup}% markup`].filter(Boolean).join(', ')}. Failed prints count as spent. Change the rates under Settings.`)]
-    : [h('p', { class: 'dim' }, 'Set what filament, electricity and your time cost, and this shows what the project costs and what to ask for it.'), h('div', null, h('button', { onclick: () => app.go('setup') }, 'Set prices'))])));
+    : [h('p', { class: 'dim' }, 'Set what filament, electricity and your time cost, and this shows what the project costs and what to ask for it.'), h('div', null, h('button', { onclick: () => app.go('setup') }, 'Set prices'))]),
+  quotePanel(pr, priced(prefs) || pr.extra > 0 ? quote(prefs, total, pr) : 0, s.each.map(({ x, cost }) => ({ name: x.name, need: x.need, cost: cost * x.need })))));
 }
-export const projectsKey = () => [app.data.projects, app.data.prefs, app.data.files.map(f => f.id), app.data.printers.map(p => p.id)];
+export const projectsKey = () => [ordersKey(), app.data.projects, app.data.prefs, app.data.files.map(f => f.id), app.data.printers.map(p => p.id)];
 export function projectsPage(id) {
   const { projects } = app.data, one = id && projects.find(p => p.id === id);
   if (one) return detail(one);
+  const o = app.data.orders, tabs = ['owner', 'operator'].includes(app.me.role) && choices('Show', [['projects', ['Projects', h('span', { class: 'count' }, String(projects.filter(p => !p.closed).length))]], ['orders', ['Shop orders', h('span', { class: 'count' }, String(o.open))]]], orders.tab, v => { orders.tab = v; app.render(true); }, 'tabs');
+  return [tabs, tabs && orders.tab === 'orders' ? ordersPage() : projectList(projects)].flat(3).filter(Boolean);
+}
+function projectList(projects) {
   if (!projects.length) return h('div', { class: 'empty' }, icon('projects'), h('h2', null, 'Keep track of things made of several prints'), h('p', { class: 'dim' }, 'Say which files a project needs and how many of each. Print Bench queues what is missing, counts the good ones and adds up the cost.'), h('button', { class: 'primary', onclick: () => projectDialog() }, 'New project'));
   const on = projects.filter(p => !p.closed), off = projects.filter(p => p.closed);
   return [on.length ? h('div', { class: 'grid small' }, on.map(projectCard)) : h('p', { class: 'dim' }, 'No open projects.'), off.length > 0 && h('h2', { class: 'gap' }, 'Finished'), off.length > 0 && h('div', { class: 'grid small' }, off.map(projectCard))].filter(Boolean);

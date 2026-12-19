@@ -1,12 +1,15 @@
 // Adding printers, queueing and starting prints.
 import { h, api, act, open, ask, field, select, toast, show, dialog } from './ui.js';
-import { app, time, clock, grams, ACTIVE, isFree, photoOf, thumb, plateOf, icon, iconButton, control, send, doingOf, meter, dueField, dueFrom, dueText, dueClass } from './common.js';
+import { onlyText, app, time, clock, grams, ACTIVE, isFree, photoOf, thumb, plateOf, icon, iconButton, control, send, doingOf, meter, dueField, dueFrom, dueText, dueClass } from './common.js';
 import { asks, runs } from './asks.js';
 import { printerArt } from './art.js';
 import { layerDialog } from './viewer.js';
 import { errorHelpButton } from './errorhelp.js';
 import { liveView } from './live.js';
+import { colorName } from './match.js';
+import { cheapStart, cheapLabel, cheapNote } from './cheap.js';
 import { findDialog, checkDialog } from './connect.js';
+import { riskBox, adviceOn } from './advice.js';
 
 export const addPrinter = () => findDialog(found => printerDialog(null, found));
 /** found holds what the network search turned up for a new printer, if anything. */
@@ -64,9 +67,11 @@ export function queueDialog(f, again) {
   if (!fits.length) return toast(f.meta.printerModel ? `Add a ${f.meta.printerModel} first. This file was sliced for one.` : 'Add a printer that can use this file first.');
   const where = select('printerId', [[0, 'Any printer that fits'], ...fits.map(p => [p.id, p.name])], fits.find(p => p.id === again?.printer_id)?.id ?? 0), draw = () => { if (tag) tag.hidden = where.value !== '0'; };
   where.addEventListener('change', draw); draw();
+  const best = h('p', { class: 'dim small', hidden: true });
+  if (fits.length > 1) adviceOn(f.id, again?.plate || f.meta.plates[0].index).then(a => { const b = a.printers.find(x => x.id === a.best); if (b && !b.other) { best.textContent = `${b.name} suits it best. ${a.why}`; best.hidden = false; } }).catch(() => {});
   open('Add to queue', [
     h('p', { class: 'dim' }, f.name),
-    field('Printer', where), tag,
+    field('Printer', where), best, tag,
     h('div', { class: 'pair' },
       field('Plate', select('plate', f.meta.plates.map(p => [p.index, `Plate ${p.index}${p.seconds ? ` (${time(p.seconds)})` : ''}`]), again?.plate)),
       field('Copies', h('input', { name: 'copies', type: 'number', min: '1', max: '50', value: '1', required: true }))),
@@ -80,19 +85,6 @@ export function queueDialog(f, again) {
 const rgb = c => [1, 3, 5].map(i => parseInt((c || '#808080').slice(i, i + 2), 16));
 const fam = t => (t || '').toUpperCase().split(/[\s-]/)[0];
 export const sameMaterial = (a, b) => fam(a) === fam(b);
-/** A color in words, so it doesn't rest on telling two shades apart. */
-export function colorName(c) {
-  if (!/^#[0-9a-f]{6}/i.test(c || '')) return '';
-  const [r, g, b] = rgb(c).map(v => v / 255), max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2, d = max - min;
-  const s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
-  if (l < 0.12) return 'Black';
-  if (s < 0.14 || d < 0.08) return l > 0.9 ? 'White' : l > 0.68 ? 'Light gray' : l > 0.38 ? 'Gray' : 'Dark gray';
-  let hue = d === 0 ? 0 : max === r ? 60 * (((g - b) / d) % 6) : max === g ? 60 * ((b - r) / d + 2) : 60 * ((r - g) / d + 4);
-  if (hue < 0) hue += 360;
-  if (hue >= 15 && hue < 48 && l < 0.42) return l < 0.25 ? 'Dark brown' : 'Brown';
-  const name = hue < 15 || hue >= 345 ? 'Red' : hue < 40 ? 'Orange' : hue < 68 ? 'Yellow' : hue < 160 ? 'Green' : hue < 195 ? 'Teal' : hue < 255 ? 'Blue' : hue < 290 ? 'Purple' : 'Pink';
-  return l < 0.28 ? `Dark ${name.toLowerCase()}` : l > 0.78 ? `Light ${name.toLowerCase()}` : name;
-}
 /** What fits on a tile: A1 stays A1, Head 2 becomes 2. */
 const tileText = l => String(l || '').replace(/^(head|tool|extruder|ams|nozzle)\s*/i, '').slice(0, 4);
 /** Far enough apart to point out. */
@@ -107,9 +99,10 @@ export function bestSlot(f, slots) {
   return slots.filter(s => s.type && fam(s.type) === fam(f.type)).sort((a, b) => far(a) - far(b))[0]?.id;
 }
 
-export function startDialog(j) {
+/** later.at: a start time to fill in, from the day plan. */
+export function startDialog(j, later_ = {}) {
   const { data } = app, p = data.printers.find(x => x.id === j.printer_id), m = data.models[p.model], busyNow = !isFree(p.status), pl = plateOf(j), slots = p.status.slots || [];
-  const confirm = new Set();
+  const confirm = new Set(), noStart = p.checks.bad.includes('start'); // found out in the guided check
   const spoolIn = s => data.spools.find(x => x.printer_id === p.id && x.slot === s.id);
   // Each filament of the file, with the slots as color tiles to tap: the color, the slot's name on it, and what is loaded.
   const rows = (pl?.filaments || []).map(f => {
@@ -130,6 +123,10 @@ export function startDialog(j) {
     return h('fieldset', { class: 'pickfil' }, h('legend', null, swatch(f.color, String(f.id)), h('span', null, h('b', null, `${f.type || 'Filament'} ${f.id}`), ` ${colorName(f.color)}`, h('span', { class: 'dim num' }, f.grams ? `, ${Math.round(f.grams)} g` : '')), picked), box);
   });
   const warn = h('p', { class: 'note', hidden: true });
+  /** The same print on the printer that suits it better: back to the shared queue, then given to that one. */
+  const moveTo = async to => {
+    try { const { job } = await api('POST', `/api/jobs/${j.id}/hand`, { printerId: to }); for (let i = 0; i < 40; i++) { const x = app.data.jobs.find(y => y.id === job); if (x) return startDialog(x); await new Promise(ok => setTimeout(ok, 100)); } } catch (e) { toast(e.message); }
+  };
   // The same switches as on the printer's screen and in Bambu Handy. They start as the printer would choose.
   const toggle = (name, label, on, note) => h('label', { class: 'switch' }, h('input', { type: 'checkbox', name, checked: on }), h('span', { class: 'grow' }, label, note && h('small', { class: 'dim' }, note)));
   const opts = m.bambu && h('div', { class: 'stack opts' }, h('h3', null, 'Print options'),
@@ -138,25 +135,27 @@ export function startDialog(j) {
     toggle('flow', 'Flow dynamics calibration', false, 'Worth it for a new filament.'));
   // Starting later: the same checks now, and the printer must not have been touched when the time comes.
   const two = n => String(n).padStart(2, '0'), stamp = t => { const x = new Date(t); return `${x.getFullYear()}-${two(x.getMonth() + 1)}-${two(x.getDate())}T${two(x.getHours())}:${two(x.getMinutes())}`; };
-  const when = select('when', [['now', 'Now'], ['later', 'At a set time'], ...(m.nozzles ? [['send', 'Only send the file']] : [])], m.nozzles && busyNow ? 'send' : 'now'), at = h('input', { name: 'at', type: 'datetime-local', value: stamp(Date.now() + 3600000), min: stamp(Date.now()), max: stamp(Date.now() + 2 * 864e5) }), atField = field('Start at', at);
-  const later = () => when.value === 'later', only = () => when.value === 'send', label = () => (later() ? 'Set the start' : only() ? 'Send file' : 'Start print');
+  const when = select('when', [['now', 'Now'], ...(cheapStart() ? [['cheap', cheapLabel()]] : []), ['later', 'At a set time'], ...(m.nozzles || noStart ? [['send', 'Only send the file']] : [])].filter(([k]) => !noStart || k === 'send'), noStart || (m.nozzles && busyNow) ? 'send' : 'now'), at = h('input', { name: 'at', type: 'datetime-local', value: stamp(Date.now() + 3600000), min: stamp(Date.now()), max: stamp(Date.now() + 2 * 864e5) }), atField = field('Start at', at);
+  const cheap = () => when.value === 'cheap', later = () => when.value === 'later' || cheap(), only = () => when.value === 'send', label = () => (later() ? 'Set the start' : only() ? 'Send file' : 'Start print');
   const laterNote = h('p', { class: 'note' }, 'The nozzle and bed heat up with nobody there to check. It only starts if Print Bench is running and nothing was printed on it, and no filament changed, after you confirm this. Keep the bed empty.');
+  const cheapLine = h('p', { class: 'dim small', hidden: true }, cheapNote(pl?.seconds ? (p.pace?.pace || 1) * pl.seconds : 0));
   const bed = h('input', { type: 'checkbox', name: 'bed' }), bedBox = h('div', { class: 'stack' }, h('h3', null, 'Check the bed'), liveView(p), h('label', { class: 'check' }, bed, h('span', null, 'The bed is empty and the build plate is on')));
-  const sendNote = h('p', { class: 'note' }, "This only copies the file. Open it on the printer's screen, check the nozzles and press Start there."), nozzleNote = m.nozzles && h('p', { class: 'dim small' }, 'The nozzles are checked against the file first. If they don\'t match, nothing starts.');
-  const drawWhen = () => { bedBox.hidden = only(); bed.required = !only(); sendNote.hidden = !only(); if (nozzleNote) nozzleNote.hidden = only(); for (const s of form?.querySelectorAll('[data-pick]') || []) s.required = !only(); atField.hidden = laterNote.hidden = !later(); at.required = later(); warn.hidden = true; submit.textContent = label(); };
+  const sendNote = h('p', { class: 'note' }, noStart ? `${p.name} didn't start from here in the printer check, so this only copies the file. Press Start on its screen.` : "This only copies the file. Open it on the printer's screen, check the nozzles and press Start there."), nozzleNote = m.nozzles && h('p', { class: 'dim small' }, 'The nozzles are checked against the file first. If they don\'t match, nothing starts.');
+  const drawWhen = () => { bedBox.hidden = only(); bed.required = !only(); sendNote.hidden = !only(); if (nozzleNote) nozzleNote.hidden = only(); for (const s of form?.querySelectorAll('[data-pick]') || []) s.required = !only(); atField.hidden = !later() || cheap(); laterNote.hidden = !later(); at.required = later() && !cheap(); cheapLine.hidden = !cheap() || !cheapLine.textContent; warn.hidden = true; submit.textContent = label(); };
   when.addEventListener('change', () => drawWhen());
   let form;
   const dlg = open(`Print on ${p.name}`, [
     h('div', { class: 'now' }, thumb(j.file_id, j.plate, pl?.thumb), h('div', null, h('h3', null, j.name), h('p', { class: 'dim' }, `Plate ${j.plate}${pl?.seconds ? `, about ${time((p.pace?.pace || 1) * pl.seconds)}` : ''}`))),
+    riskBox(j.file_id, j.plate, p.id, j.status === 'queued' && moveTo),
     rows.length > 0 && h('div', { class: 'stack' }, h('h3', null, 'Filament'), rows), opts,
     p.status.noStick && h('p', { class: 'note' }, `There is no ${m.nozzles ? 'USB stick' : 'memory card'} in ${p.name}. It can't take a file over the network without one, so put one in first.`),
-    bedBox, h('div', { class: 'pair' }, field('When', when), atField), laterNote, sendNote, nozzleNote,
+    bedBox, h('div', { class: 'pair' }, field('When', when), atField), cheapLine, laterNote, sendNote, nozzleNote,
     warn,
   ], 'Start print', async d => {
     if (d.get('bed') && !only()) confirm.add('bed');
     const mapping = {};
     for (const f of pl?.filaments || []) if (d.get(`f${f.id}`)) mapping[f.id] = +d.get(`f${f.id}`);
-    const set = later() ? new Date(d.get('at')).getTime() : 0, options = m.bambu ? { level: !!d.get('level'), timelapse: !!d.get('timelapse'), flow: !!d.get('flow') } : undefined;
+    const set = cheap() ? cheapStart() : later() ? new Date(d.get('at')).getTime() : 0, options = m.bambu ? { level: !!d.get('level'), timelapse: !!d.get('timelapse'), flow: !!d.get('flow') } : undefined;
     try { await api('POST', `/api/jobs/${j.id}/${set ? 'plan' : 'start'}`, { mapping, confirm: [...confirm], options, ...(set && { at: set }), ...(only() && { sendOnly: true }) }); if (set) toast(`Set to start ${new Date(set).toLocaleString([], { weekday: 'long', hour: 'numeric', minute: '2-digit' })}`);
       // As on Bambu Handy: on a phone, the printer's own page with its camera comes up once the print is sent.
       if (!set && !only() && j.printer_id && matchMedia('(max-width: 760px)').matches) setTimeout(() => { location.hash = `printer/${j.printer_id}`; }, 50);
@@ -169,8 +168,9 @@ export function startDialog(j) {
     }
   });
   const { submit } = dlg; form = dlg.form;
+  if (later_.at > Date.now()) { const c = cheapStart(); if (c && Math.abs(c - later_.at) < 180000) when.value = 'cheap'; else { when.value = 'later'; at.value = stamp(later_.at); } }
   // A changed choice needs checking again.
-  for (const r of rows) r.addEventListener('change', () => { confirm.delete('material'); confirm.delete('spool'); warn.hidden = true; submit.textContent = label(); });
+  for (const r of rows) r.addEventListener('change', () => { confirm.delete('material'); confirm.delete('spool'); confirm.delete('hardened'); warn.hidden = true; submit.textContent = label(); });
   drawWhen();
 }
 
@@ -227,8 +227,8 @@ export function progressView(p, card) {
     h('div', { class: 'jobname' }, f ? h('button', { class: 'link clip', title: `${name}: look inside`, onclick: layers }, name) : h('p', { class: 'clip', title: name }, name), s.doing && doingOf(p)),
     meter(s.progress, `${p.name} print progress`, s.state === 'paused' ? 'held' : 'live'),
     h('div', { class: 'row big2' },
-      s.state === 'printing' && iconButton('pause', 'Pause', control(p, 'pause'), { cls: 'hold' }),
-      s.state === 'paused' && iconButton('play', 'Resume', control(p, 'resume'), { cls: 'go' }),
+      s.state === 'printing' && !p.checks.bad.includes('pause') && iconButton('pause', 'Pause', control(p, 'pause'), { cls: 'hold' }),
+      s.state === 'paused' && !p.checks.bad.includes('resume') && iconButton('play', 'Resume', control(p, 'resume'), { cls: 'go' }),
       iconButton('stop', 'Stop', () => ask('Stop this print?', `${name} on ${p.name} can't be resumed after you stop it.`, 'Stop print', () => send(p, 'stop')), { cls: 'danger' }),
       f && iconButton('layers', 'Look at the layers', layers, { small: true })),
     !card && p.objects.length > 1 && h('button', { onclick: () => skipDialog(p) }, 'Skip objects'),
@@ -257,12 +257,12 @@ function queueInfo(j) {
   if (j.status === 'starting') return 'Sent. Waiting for the printer to begin…';
   if (j.status === 'sent') return "On the printer. Start it on the printer's screen.";
   const p = plateOf(j), k = app.data.printers.find(x => x.id === j.printer_id)?.pace?.pace || 1;
-  return [`Plate ${j.plate}`, p?.seconds && time(p.seconds * k), j.grams && grams(j.grams), j.asked && `asked by ${j.asked}`].filter(Boolean).join(' · ');
+  return [`Plate ${j.plate}`, onlyText(j), p?.seconds && time(p.seconds * k), j.grams && grams(j.grams), j.asked && `asked by ${j.asked}`].filter(Boolean).join(' · ');
 }
 export const waitingOn = p => app.data.jobs.filter(j => j.printer_id === p.id && j.status !== 'printing');
 
 /** Whether the next print can start on this printer right now. */
-const readyFor = (p, waiting) => { const s = p.status, sendOnly = app.data.models[p.model].nozzles && (ACTIVE.includes(s.state) || s.working), busy = waiting.some(j => ['sending', 'starting'].includes(j.status)); return { sendOnly, canStart: s.online && !p.is_out && !busy && (sendOnly ? !s.updating : !ACTIVE.includes(s.state) && !s.working) }; };
+const readyFor = (p, waiting) => { const s = p.status, sendOnly = p.checks.bad.includes('start') || (app.data.models[p.model].nozzles && (ACTIVE.includes(s.state) || s.working)), busy = waiting.some(j => ['sending', 'starting'].includes(j.status)); return { sendOnly, canStart: s.online && !p.is_out && !busy && (sendOnly ? !s.updating : !ACTIVE.includes(s.state) && !s.working) }; };
 /** What comes next on a printer. limit keeps it short on the overview. */
 export function queueView(p, limit = Infinity) {
   const waiting = waitingOn(p), first = waiting.find(j => j.status === 'queued'), { sendOnly, canStart } = readyFor(p, waiting);

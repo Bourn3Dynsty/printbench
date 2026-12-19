@@ -1,4 +1,5 @@
 // Maintenance: what each printer needs regularly, what is due, and what was done.
+import { nozzleList } from './wear.js';
 import { h, api, act, open, ask, field, select, show, dialog, toast } from './ui.js';
 import { partsButton } from './buy.js';
 import { stockPanel, usedPart, partFrom } from './shop.js';
@@ -60,11 +61,11 @@ export function taskList(p) {
   h('div', { class: 'row' }, h('button', { onclick: () => taskDialog(p) }, 'Add task'), h('button', { onclick: () => commonDialog(p) }, 'Common tasks'))];
 }
 
-export const careKey = () => [app.data.stock, app.data.care, app.data.careLog, app.data.printers.map(p => [p.id, p.name, p.is_out, p.out_note, p.status.online, p.status.state])];
+export const careKey = () => [app.data.nozzles, app.data.stock, app.data.care, app.data.careLog, app.data.printers.map(p => [p.id, p.name, p.is_out, p.out_note, p.status.online, p.status.state])];
 export function carePage() {
   const { printers, careLog } = app.data, name = new Map(printers.map(p => [p.id, p.name]));
   return [h('div', { class: 'halves' }, printers.map(p => h('section', { class: 'panel', 'aria-label': p.name }, h('div', { class: 'row between' }, h('h2', null, h('button', { class: 'title', onclick: () => app.go(`printer/${p.id}`) }, p.name)), carePills(p), h('span', { class: 'grow' }), stateOf(p)),
-    p.is_out === 1 && p.out_note && h('p', { class: 'note' }, p.out_note), taskList(p),
+    p.is_out === 1 && p.out_note && h('p', { class: 'note' }, p.out_note), taskList(p), nozzleList(p),
     h('div', null, h('button', { class: 'link', onclick: outDialog(p) }, p.is_out ? 'Put back in service' : 'Take out of service'))))),
   stockPanel(),
   careLog.length > 0 && h('section', { class: 'panel', 'aria-label': 'Done before' }, h('h2', null, 'Done before'), table(['Task', 'Printer', 'When', 'Print hours since last time:num', 'Note'], careLog.map(l => [l.name, name.get(l.printer_id), new Date(l.at).toLocaleDateString([], { dateStyle: 'medium' }), String(l.used), l.note])))].filter(Boolean);

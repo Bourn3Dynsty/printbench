@@ -92,5 +92,15 @@ final class Server {
     try (InputStream i = in) { for (int n; (n = i.read(b)) > 0; ) out.write(b, 0, n); }
     return out.toString("UTF-8");
   }
+  /** The sign-in of this phone has ended. */
+  static final class SignedOut extends IOException { SignedOut() { super("Sign in again."); } }
+  static JSONObject get(String server, String path, int ms) throws IOException, JSONException {
+    HttpURLConnection c = open(server, path, ms); c.setConnectTimeout(ms);
+    try {
+      int code = c.getResponseCode(); if (code == 401) throw new SignedOut();
+      if (code != 200) throw new IOException("Print Bench answered " + code + ".");
+      return new JSONObject(read(c.getInputStream()));
+    } finally { c.disconnect(); }
+  }
   static String encode(String t) { try { return URLEncoder.encode(t, "UTF-8"); } catch (IOException e) { throw new IllegalStateException(e); } }
 }

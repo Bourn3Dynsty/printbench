@@ -6,7 +6,8 @@ import { phoneHint } from './phone.js';
 import { quality, keptView, forgetViews } from './live.js';
 import { addPrinter, queueDialog } from './jobs.js';
 import { printersItems, printersTop, printersWrap, needsYou } from './printers.js';
-import { queuePage, queueKey } from './queue.js';
+import { queuePage, queueKey, showAs } from './queue.js';
+import { passportDialog } from './passport.js';
 import { carePage, careKey } from './care.js';
 import { shopPage, shopKey, needCount } from './buy.js';
 import { filamentPage, filamentKey } from './filament.js';
@@ -22,15 +23,18 @@ import { homePage, homeKey } from './home.js';
 import { projectsPage, projectsKey, projectDialog } from './projects.js';
 import { wallPage, wallKey, stayAwake } from './wall.js';
 import { searchDialog } from './search.js';
+import { scanReady } from './scan.js';
+import { nozzlesDue } from './wear.js';
 import { openAsks, runs } from './asks.js';
 import { spoolDialog } from './spools.js';
 import { statsPage, loadStats } from './stats.js';
 import { loadSetup, signInForm } from './setup.js';
+import { checkKey, checkPage } from './checkup.js';
 
 const picker = $('#picker'), main = $('main'), bar = $('#bar');
-let tab = 'printers', only = 0, scanned = 0; // only is the printer whose own page is open, scanned a spool from its label
+let tab = 'printers', only = 0, scanned = 0, part = 0; // only is the printer whose own page is open, scanned a spool from its label
 let shared = false; // something was shared to Print Bench from another app
-const readHash = () => { const [t, id] = location.hash.slice(1).split('/'); if (t === 'shared') { shared = true; history.replaceState(null, '', '#files'); return readHash(); } if (t === 'printer') { tab = t; only = +id || 0; } else if (t === 'spool') { tab = 'filament'; only = 0; scanned = +id || 0; } else if (t === 'project') { tab = 'projects'; only = +id || 0; } else { tab = Object.hasOwn(PAGES, t) ? t : startPage(Object.keys(PAGES)); only = 0; } };
+const readHash = () => { const [t, id] = location.hash.slice(1).split('/'); if (t === 'shared') { shared = true; history.replaceState(null, '', '#files'); return readHash(); } if (t === 'printer') { tab = t; only = +id || 0; } else if (t === 'spool') { tab = 'filament'; only = 0; scanned = +id || 0; } else if (t === 'check') { tab = t; only = +id || 0; } else if (t === 'project') { tab = 'projects'; only = +id || 0; } else if (t === 'part') { tab = 'history'; only = 0; part = +id || 0; } else if (t === 'queue' && id === 'day') { tab = t; only = 0; showAs('day'); } else { tab = Object.hasOwn(PAGES, t) ? t : startPage(Object.keys(PAGES)); only = 0; } };
 
 // ---- pages
 function cameraCard(p) {
@@ -48,14 +52,15 @@ const PAGES = {
   cameras: { label: 'Cameras', items: () => app.data.printers.map(p => ({ id: p.id, key: JSON.stringify([p.name, p.is_out, p.status.online, p.status.state, p.status.working, p.status.doing, p.status.progress, p.status.light]), draw: () => cameraCard(p) })), wrap: () => 'cams', empty: firstPrinter },
   queue: { label: 'Queue', badge: () => (runs() ? openAsks().length : 0) + app.data.waiting.reduce((a, w) => a + w.copies, 0) + app.data.jobs.filter(j => j.status === 'queued').length, key: queueKey, page: queuePage },
   projects: { label: 'Projects', add: ['New project', () => projectDialog()], key: projectsKey, page: () => projectsPage(only) },
-  files: { label: 'Files', add: ['Add files', () => picker.click()], key: () => [app.data.files, app.data.shapes, app.data.recipes.length > 0, app.data.inbox, app.data.downloads, app.data.desktops.map(d => ({ ...d, seen: 0 }))], page: filesPage },
+  files: { label: 'Files', add: ['Add files', () => picker.click()], key: () => [app.data.designs, new Set(app.data.printers.map(p => p.model)).size, app.data.files, app.data.shapes, app.data.recipes.length > 0, app.data.inbox, app.data.downloads, app.data.desktops.map(d => ({ ...d, seen: 0 }))], page: filesPage },
   filament: { label: 'Filament', add: ['Add spool', () => spoolDialog(app.data)], key: filamentKey, page: filamentPage },
   shop: { label: 'Shop', badge: needCount, key: shopKey, page: shopPage },
   history: { label: 'History', key: () => [app.data.history, app.data.files.length, app.data.prefs], page: historyPage },
-  stats: { label: 'Statistics', key: () => [app.data.history[0]?.ended, app.data.history.length, app.data.history.map(j => j.status + j.reason), app.data.prefs, app.data.printers.map(p => [p.id, p.name])], page: statsPage, after: loadStats },
-  care: { label: 'Maintenance', badge: () => app.data.care.filter(c => c.due).length, key: careKey, page: () => (app.data.printers.length ? carePage() : firstPrinter()) },
+  stats: { label: 'Statistics', key: () => [app.data.trials, app.data.history[0]?.ended, app.data.history.length, app.data.history.map(j => j.status + j.reason), app.data.prefs, app.data.printers.map(p => [p.id, p.name])], page: statsPage, after: loadStats },
+  care: { label: 'Maintenance', badge: () => app.data.care.filter(c => c.due).length + nozzlesDue(), key: careKey, page: () => (app.data.printers.length ? carePage() : firstPrinter()) },
+  check: { label: 'Printer check', hidden: true, key: () => checkKey(only), page: () => (app.data.printers.length ? checkPage(only) : firstPrinter()) },
   wall: { label: 'Wall screen', hidden: true, key: wallKey, page: wallPage },
-  setup: { label: 'Settings', key: () => [app.data.detect, app.data.stagger, app.data.printers.map(p => [p.id, p.name, p.host, p.status.online, p.watch]), app.data.desktops.map(d => [d.id, d.online])], page: () => h('div', { class: 'setup' }, h('p', { class: 'dim' }, 'Loading…')), after: loadSetup },
+  setup: { label: 'Settings', badge: () => (app.me.admin && app.data.update?.behind > 0 ? 1 : 0), key: () => [app.data.update, app.data.everywhere, app.data.eyes, app.data.sliceModels, app.data.printers.map(p => [p.eye, p.clear]), app.data.detect, app.data.stagger, app.data.cheap?.on, app.data.printers.map(p => [p.id, p.name, p.host, p.status.online, p.watch]), app.data.desktops.map(d => [d.id, d.online])], page: () => h('div', { class: 'setup' }, h('p', { class: 'dim' }, 'Loading…')), after: loadSetup },
 };
 
 // ---- the frame around the pages
@@ -78,7 +83,7 @@ function summary() {
 const GROUPS = { Printing: ['home', 'printers', 'cameras', 'queue'], Files: ['projects', 'files'], Filament: ['filament', 'shop'], Insights: ['history', 'stats', 'care'] };
 const PHONE = ['printers', 'cameras', 'queue', 'files', 'filament']; // the rest are behind More, where a phone has no room
 function drawNav() {
-  const here = tab === 'printer' ? 'printers' : tab, all = menuOrder(Object.entries(PAGES).filter(([, p]) => !p.hidden), here);
+  const here = tab === 'printer' || tab === 'check' ? 'printers' : tab, all = menuOrder(Object.entries(PAGES).filter(([, p]) => !p.hidden), here);
   // Section labels over the menu, as long as each section's pages stay together.
   const groupOf = k => Object.entries(GROUPS).find(([, ks]) => ks.includes(k))?.[0] || '', seq = all.map(([k]) => groupOf(k)).filter((g, i, l) => g !== l[i - 1]), labels = seq.length === new Set(seq).size;
   $('nav').replaceChildren(...all.flatMap(([k, p], i) => [k === 'setup' && h('hr'), labels && groupOf(k) && groupOf(k) !== groupOf(all[i - 1]?.[0]) && h('p', { class: 'group extra', 'aria-hidden': 'true' }, groupOf(k)), h('button', { 'data-page': k, 'aria-current': k === here && 'page', title: p.label, class: PHONE.includes(k) ? '' : 'extra', onclick: () => app.go(k) }, icon(k), h('span', { class: 'name' }, p.label), h('span', { class: 'badge', hidden: true }))].filter(Boolean)),
@@ -153,7 +158,7 @@ function drawHead(p) {
   // The text changes every minute while printing. Buttons are left alone then, so nobody loses their place.
   if (key !== headKey) {
     headKey = key;
-    document.body.dataset.page = tab === 'printer' ? 'printers' : tab; // each part of the app has its own accent color
+    document.body.dataset.page = tab === 'printer' || tab === 'check' ? 'printers' : tab; // each part of the app has its own accent color
     baseTitle = `${title} · Print Bench`;
     const all = app.data.printers, at = p ? all.findIndex(x => x.id === p.id) : 0, hop = (pic, word, by) => { const to = all[(at + by + all.length) % all.length]; return iconButton(pic, `${word}: ${to.name}`, () => app.go(`printer/${to.id}`), { small: true, cls: 'bare' }); };
     $('#title').replaceChildren(...[(p || pr) && iconButton('back', p ? 'Back to printers' : 'Back to projects', () => app.go(p ? 'printers' : 'projects'), { small: true }), p && all.length > 1 && [hop('left', 'Previous printer', -1), hop('right', 'Next printer', 1)], h('div', { class: 'grow' }, h('div', { class: 'row' }, !p && !pr && h('span', { class: 'ticon', 'aria-hidden': 'true' }, icon(tab)), h('h1', null, title), p && app.me.admin && iconButton('edit', `Rename ${p.name}`, () => renameDialog(p), { small: true })), h('p', { class: 'dim', id: 'sub' }))].flat().filter(Boolean));
@@ -209,6 +214,7 @@ function render(force) {
     main.replaceChildren(...[page.items ? page.empty() : page.page()].flat()); page.after?.();
   }
   if (scanned) { const s = data.spools.find(x => x.id === scanned); scanned = 0; if (s) spoolDialog(data, s); else toast('That spool is no longer in your list.'); }
+  if (part) { const id = part; part = 0; passportDialog(id); }
 }
 app.render = render;
 app.menu = () => { drawNav(); drawBadges(); };
@@ -269,7 +275,7 @@ async function start() {
   quality.local = app.me.local; hooks.look = !runs(); headKey = ''; drawBar(); loadSlicers();
   let first = true;
   events = new EventSource('/api/events');
-  events.onmessage = e => { app.data = fold(first ? null : app.data, JSON.parse(e.data)); first = false; $('#lost').hidden = true; render(); if (native && !heard) { heard = true; onShare(fromApp); listenForAlerts(); } if (shared) { shared = false; takeShared().catch(x => toast(x.message)); } };
+  events.onmessage = e => { app.data = fold(first ? null : app.data, JSON.parse(e.data)); first = false; $('#lost').hidden = true; render(); if (native && !heard) { heard = true; onShare(fromApp); listenForAlerts(); scanReady(); } if (shared) { shared = false; takeShared().catch(x => toast(x.message)); } };
   events.onerror = () => { events.close(); $('#lost').hidden = false; clearTimeout(retry); retry = setTimeout(start, 3000); };
 }
 hooks.signedOut = start;

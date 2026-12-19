@@ -1,4 +1,6 @@
 // The statistics page: how much was printed, how well it went and what it used.
+import { learnPanel } from './better.js';
+import { failurePatterns } from './patterns.js';
 import { h, api, select, toast } from './ui.js';
 import { app, time, grams, table, choices, iconButton, saveTable } from './common.js';
 import { tally, calendar } from './tally.js';
@@ -106,6 +108,7 @@ function body() {
     h('div', { class: 'halves' },
       panel('By printer', ranked(t.printers.map(p => ({ name: names.get(p.id), value: p.seconds, p })), x => time(x.p.seconds)), table(['Printer', 'Prints:num', 'Success:num', 'In use:num', 'Real time vs slicer:num'], t.printers.map(p => [names.get(p.id), String(p.prints), p.rate === null ? '–' : `${p.rate}%`, `${Math.min(100, Math.round(p.seconds / (t.span * 86400) * 100))}%`, paceText(p.id)]))),
       panel('By material', t.materials.length ? ranked(t.materials.map(([name, g]) => ({ name, value: g, note: priced && `About ${money(g)}` })), x => grams(x.value)) : h('p', { class: 'dim' }, 'None of these prints said which filament they used.'))),
+    patternsPanel(rows, view), learnPanel(),
     trendsPanel(rows, view),
     (t.failed > 0 && (t.typeRates.length > 1 || t.timeRates.length > 1)) && h('div', { class: 'halves' },
       t.typeRates.length > 1 && panel('Success by material', table(['Material', 'Prints:num', 'Failed:num', 'Success:num'], t.typeRates.map(x => [x.name, String(x.prints), String(x.failed), x.rate === null ? '–' : `${x.rate}%`])),
@@ -136,4 +139,16 @@ export async function loadStats() {
     printers.length > 1 && select('printer', [[0, 'All printers'], ...printers.map(p => [p.id, p.name])], view.printer, { 'aria-label': 'Printer', onchange: e => { view.printer = +e.target.value; draw(); } }),
     h('span', { class: 'grow' }), iconButton('download', 'Download all as CSV', exportCsv)), h('div', { class: 'results' }));
   draw();
+}
+
+/** Which printer, filament or profile fails more than the rest. */
+const SUBJECT = { printer: g => g.name, material: g => `${g.name} prints`, filament: g => g.name, pair: g => g.name, profile: g => `The profile "${g.name}"`, file: g => g.name, length: g => g.name };
+
+function patternsPanel(rows, view) {
+  const names = new Map(app.data.printers.map(p => [p.id, p.name])), r = failurePatterns(rows, view, names);
+  if (!r.failed) return null;
+  return h('section', { class: 'panel', 'aria-label': 'Failure patterns' }, h('h2', null, 'Failure patterns'),
+    r.list.length ? h('ul', { class: 'patterns' }, r.list.map(g => h('li', null, h('p', null, h('b', null, SUBJECT[g.what](g)), ` failed ${g.f} of ${g.n} times (${g.rate}%). Everything else: ${g.rest}%.`), g.reason && h('p', { class: 'small' }, `Most often: ${g.reason.toLowerCase()}.`), h('p', { class: 'dim small' }, g.advice))))
+      : h('p', { class: 'dim' }, r.judged < 12 ? 'There are too few prints in this time to see a pattern.' : `${r.failed} of ${r.judged} prints failed, but no printer, filament, profile or model stands out.`),
+    r.blank > 2 && r.blank > r.failed / 3 && h('p', { class: 'dim small' }, `${r.blank} failed prints don't say why. Open them in History and pick a reason, and the advice here gets better.`));
 }

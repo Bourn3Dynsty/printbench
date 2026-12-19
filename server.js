@@ -96,6 +96,16 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
     for (const l of lines) if (only ? l.sid === only.sid : wants(l, a)) tellApp(l, a);
   };
   const wants = (l, a) => l.kinds.includes(a.kind) && (!a.printerId || !l.options.printers || l.options.printers.includes(a.printerId));
+  // What the printers are doing goes along with the line: at once when one starts, stops or needs someone, otherwise every 25 seconds.
+  // So an app knows a print was running when the server goes quiet, and the widget on a phone has something to show.
+  const nowLine = () => ({ id: Math.max(lastId, Date.now() - 1), now: manager.briefly() });
+  let gist = '';
+  manager.on('change', () => {
+    if (!lines.size) return;
+    const g = JSON.stringify(manager.briefly().map(p => [p.id, p.name, p.state, p.needs]));
+    if (g === gist) return;
+    gist = g; const t = `${JSON.stringify(nowLine())}\n`; for (const l of lines) { l.res.write(t); l.said = t.replace(/^\{"id":\d+/, ''); }
+  });
   const tellApp = (l, a) => l.res.write(`${JSON.stringify({ ...a, silent: a.kind === 'progress' || (a.kind !== 'problem' && isQuiet(l.options.quiet)) })}\n`);
   const clients = new Map(); // response -> { sid: session id or null on this PC, out: where to write, behind }
   let pending, sent = {};
@@ -128,6 +138,7 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
     res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers });
     res.end(JSON.stringify(body));
   };
+  const body = async (req, most) => { const parts = []; let n = 0; for await (const c of req) { n += c.length; if (n > most) throw new UserError('That is too large.', { status: 413 }); parts.push(c); } return Buffer.concat(parts); };
   const readJson = async req => {
     let s = '';
     for await (const c of req) { s += c; if (s.length > 1e5) throw new UserError('Too much data.', { status: 413 }); }
@@ -265,7 +276,8 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
       res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
       res.write(`${JSON.stringify({ id: Math.max(lastId, Date.now()) })}\n`); // where to go on from
       if (since) for (const a of lately) if (a.id > since && Date.now() - a.id < 12 * 3600000 && wants(l, a)) tellApp(l, a);
-      lines.add(l); const beat = setInterval(() => { if (res.writableLength > 1e5) res.destroy(); else res.write('\n'); }, 25000);
+      const say = () => { const t = `${JSON.stringify(nowLine())}\n`, what = t.replace(/^\{"id":\d+/, ''); res.write(what === l.said ? '\n' : t); l.said = what; };
+      say(); lines.add(l); const beat = setInterval(() => { if (res.writableLength > 1e5) res.destroy(); else say(); }, 25000);
       return res.on('close', () => { clearInterval(beat); lines.delete(l); });
     }
     if (is('GET', 'printers', 'camera')) {
@@ -324,6 +336,10 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
       return await manager.sendTape(id, name, res, size => res.writeHead(200, { 'Content-Type': /\.mp4$/i.test(name) ? 'video/mp4' : 'video/x-msvideo', 'Content-Length': size, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, c => `%${c.charCodeAt(0).toString(16)}`)}` }));
     }
     if (at('GET', '/api/goods')) return json(res, 200, manager.catalog.search(Object.fromEntries(url.searchParams)));
+    if (is('GET', 'files', 'waste')) return json(res, 200, await manager.wasteFor(id, Number(url.searchParams.get('plate')) || 1));
+    if (is('GET', 'files', 'printers')) return json(res, 200, manager.adviceFor(id, Number(url.searchParams.get('plate')) || 1));
+    if (is('GET', 'jobs', 'passport')) return json(res, 200, manager.partPassport(id));
+    if (at('GET', '/api/day')) return json(res, 200, manager.dayPlan());
     if (is('GET', 'jobs', 'advice')) return json(res, 200, { advice: manager.adviceOf(id) });
     if (at('GET', '/api/deals')) return json(res, 200, manager.dealsView());
     if (at('GET', '/api/goods/twins')) return json(res, 200, { twins: manager.amazonTwins(url.searchParams.get('shop'), url.searchParams.get('sku')) });
@@ -346,11 +362,26 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
       const m = await makerworld.model(id); manager.noteSearch(person, 'model', m.title);
       return json(res, 200, { ...m, imported: Object.fromEntries(m.profiles.map(x => [x.id, manager.mwFound(id, x.id)]).filter(([, x]) => x).map(([k, x]) => [k, { id: x.id, shape: x.shape }])), account: { signedIn: cloud.view().signedIn, expired: cloud.view().expired } });
     }
+    if (at('GET', '/api/orders')) return json(res, 200, manager.orderView());
+    if (at('POST', '/api/orders/import')) return json(res, 200, manager.importOrders((await body(req, 5e6)).toString('utf8')));
+    if (is('GET', 'designs')) return json(res, 200, manager.design(id));
+    if (at('POST', '/api/designs')) { // the design, and the picture the page drew of it
+      let b; try { b = JSON.parse((await body(req, 3e6)).toString('utf8')); if (!b || typeof b !== 'object') throw 0; } catch (e) { if (e instanceof UserError) throw e; throw new UserError('That request could not be read.'); }
+      const png = Buffer.from(String(b.picture || ''), 'base64');
+      return json(res, 200, await manager.saveDesign(b, png.length > 100 && png.subarray(1, 4).toString() === 'PNG' ? png : null));
+    }
+    if (is('POST', 'tests', 'photo')) return json(res, 200, await manager.readTest(id, await body(req, 5e6)));
+    if (is('DELETE', 'tests')) { manager.dropTest(id); return ok(); }
+    if (is('DELETE', 'orders')) { manager.deleteOrder(id); return ok(); }
+    if (is('GET', 'printers', 'clearbed')) { onlyHere(); return json(res, 200, { ...manager.clearConf(id), photo: manager.clearOf(id)?.photo || false }); }
     if (is('GET', 'printers', 'activity')) return json(res, 200, { rows: manager.recentActivity(id) });
     if (is('GET', 'printers', 'temps')) return json(res, 200, { rows: manager.recentTemps(id) });
     if (at('GET', '/api/people')) { onlyHere(); return json(res, 200, { people: access.people() }); }
     if (at('GET', '/api/slice')) return json(res, 200, await manager.sliceOffer(url.searchParams.get('model'), url.searchParams.get('nozzle') || '0.4'));
     if (is('GET', 'shapes', 'slice')) return json(res, 200, await manager.sliceLook(id));
+    if (at('GET', '/api/brief')) return json(res, 200, { now: manager.briefly() });
+    if (at('GET', '/api/cleanup')) return json(res, 200, manager.cleanupList());
+    if (at('GET', '/api/business')) return json(res, 200, manager.business());
     if (at('GET', '/api/queue/next')) return json(res, 200, { printers: manager.queuePlan() });
     if (is('GET', 'shapes', 'parts')) { // for the plate editor
       const body = await manager.shapeParts(id, Math.max(1, Math.min(60, Number(url.searchParams.get('plate')) || 1))), zip = zips(req) && body.length > 1000;
@@ -437,6 +468,7 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
       for await (const c of req) { n += c.length; if (n > 1e6) throw new UserError('That picture is too large.', { status: 413 }); parts.push(c); }
       manager.pictureShape(id, Buffer.concat(parts)); return ok();
     }
+    if (is('DELETE', 'printers', 'checks')) { onlyHere(); manager.forgetChecks(id); return ok(); }
     if (is('DELETE', 'printers', 'photo')) { manager.dropPhoto(id); return ok(); }
     if (is('DELETE', 'stock')) { manager.deleteStock(id); return ok(); }
     if (is('DELETE', 'wants')) { manager.dropWant(id); return ok(); }
@@ -452,6 +484,7 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
     if (is('DELETE', 'printers')) { onlyHere(); manager.deletePrinter(id); return ok(); }
     if (is('DELETE', 'jobs')) { manager.removeJob(id); return ok(); }
     if (is('DELETE', 'jobs', 'film')) { manager.job(id); manager.forgetFilm(id); manager.changed(); return ok(); }
+    if (is('DELETE', 'projects', 'quote')) { manager.dropQuote(id); return ok(); }
     if (is('DELETE', 'projects')) { manager.deleteProject(id); return ok(); }
     if (is('DELETE', 'parts')) { manager.deletePart(id); return ok(); }
     if (is('DELETE', 'friends')) { onlyHere(); manager.removeFriend(id); return ok(); }
@@ -489,6 +522,7 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
       if (at('POST', '/api/friends')) { onlyHere(); return json(res, 200, { ...manager.addFriend(b), base: access.get('phone_url') || '' }); }
       if (is('POST', 'friends', 'link')) { onlyHere(); return json(res, 200, { ...manager.newFriendLink(id), base: access.get('phone_url') || '' }); }
       if (is('POST', 'friends', 'pause')) { onlyHere(); manager.pauseFriend(id, b.on); return ok(); }
+      if (is('POST', 'files', 'merge')) { manager.mergeFile(id, b.into); return ok(); }
       if (is('POST', 'files', 'offer')) { manager.offerFile(id, b.on); return ok(); }
       if (is('POST', 'printers', 'tags')) { manager.setTags(id, b.tags); return ok(); }
       if (at('POST', '/api/jobs')) { if (asks) manager.ask(b, { id: session.user_id, name: session.person }); else if (b.printerId) manager.enqueue({ fileId: b.fileId, printerId: b.printerId, plate: b.plate, copies: b.copies, due: b.due }); else manager.addWaiting(b); return ok(); }
@@ -538,6 +572,7 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
         backToDay(String(b.day), manager.dir, manager.db); ok(); setTimeout(restart, 500); return;
       }
       if (at('POST', '/api/password') && session?.user_id) { await access.ownPassword(session, b.current, b.password); const left = new Set(access.sessions().map(s => s.id)); dropClients(s => !left.has(s)); return ok(); }
+      if (is('POST', 'projects', 'quote')) return json(res, 200, b.mark ? (manager.markQuote(id, b.mark), { ok: true }) : manager.saveQuote(id, b));
       if (at('POST', '/api/projects')) return json(res, 200, { id: manager.saveProject(b) });
       if (is('POST', 'projects')) { manager.saveProject(b, id); return ok(); }
       if (is('POST', 'projects', 'close')) { manager.closeProject(id, b.closed); return ok(); }
@@ -545,6 +580,7 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
       if (is('POST', 'projects', 'part')) { manager.savePart(id, b); return ok(); }
       if (is('POST', 'parts')) { manager.savePart(null, b, id); return ok(); }
       if (at('POST', '/api/queue/sort')) { manager.sortWaiting(); return ok(); }
+      if (is('POST', 'jobs', 'hand')) return json(res, 200, { job: manager.handJob(id, b.printerId) });
       if (is('POST', 'jobs', 'release')) { manager.releaseJob(id); return ok(); }
       if (is('POST', 'jobs', 'judge')) { manager.judgeJob(id, b); return ok(); }
       if (is('POST', 'queue')) { manager.editWaiting(id, b); return ok(); }
@@ -554,8 +590,37 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
       if (is('POST', 'printers', 'out')) { manager.setOut(id, !!b.out, b.note); return ok(); }
       if (at('POST', '/api/detect')) { onlyHere(); manager.setDetect(b); return ok(); }
       if (at('POST', '/api/follow')) { onlyHere(); manager.setFollow(b.on); return ok(); }
+      if (at('POST', '/api/everywhere')) { onlyHere(); manager.setEvery(b); return ok(); }
+      if (is('POST', 'shapes', 'everywhere')) return json(res, 200, manager.sliceEvery(id, { again: b.again === true, support: b.support }));
+      if (at('POST', '/api/eyes')) { onlyHere(); manager.setEyes(b); return ok(); }
+      if (at('POST', '/api/tests')) return json(res, 200, await manager.startTest(b));
+      if (is('POST', 'tests')) return json(res, 200, manager.endTest(id, b));
+      if (at('POST', '/api/tunes/forget')) { manager.dropTune(b.printerId, b.key); return ok(); }
+      if (at('POST', '/api/designs/describe')) return json(res, 200, await manager.describePart(b.text, b.design));
+      if (at('POST', '/api/orders')) { onlyHere(); await manager.setOrders(b); return ok(); }
+      if (at('POST', '/api/orders/fetch')) return json(res, 200, { added: await manager.fetchOrders() });
+      if (at('POST', '/api/orders/queue')) return json(res, 200, { added: manager.queueOrders((Array.isArray(b.ids) ? b.ids : []).map(Number)) });
+      if (is('POST', 'orders')) { manager.moveOrder(id, b.state); return ok(); }
+      if (is('POST', 'lines')) { manager.linkWare(id, b); return ok(); }
+      if (at('POST', '/api/queue/order')) { manager.orderQueue(Number(b.printerId) || 0, b.ids); return ok(); }
+      if (at('POST', '/api/drying')) { onlyHere(); manager.setDrying(b); return ok(); }
+      if (at('POST', '/api/trials')) return json(res, 200, await manager.startTrial(String(b.key || '')));
+      if (at('POST', '/api/trials/skip')) { manager.skipIdea(String(b.key || '')); return ok(); }
+      if (is('POST', 'trials', 'drop')) { manager.dropTrial(id); return ok(); }
+      if (at('POST', '/api/update')) { onlyHere(); manager.askUpdate(b.what); return ok(); }
+      if (is('POST', 'printers', 'checks')) { onlyHere(); manager.answerCheck(id, b); return ok(); }
+      if (is('POST', 'printers', 'checks-run')) { onlyHere(); manager.startCheck(id, b.step, b); return ok(); }
+      if (is('POST', 'printers', 'clearbed')) { onlyHere(); manager.setClear(id, b); return ok(); }
+      if (is('POST', 'printers', 'clearbed-run')) { onlyHere(); if (b.sure !== true) throw new UserError('Check the bed first.'); await manager.runClear(id); return ok(); }
+      if (is('POST', 'printers', 'clearbed-photo')) { onlyHere(); await manager.keepEmpty(id); return ok(); }
+      if (at('POST', '/api/day')) { manager.setDay(b); return ok(); }
+      if (at('POST', '/api/ask')) return json(res, 200, await manager.askWorkshop(b.text, { tz: String(b.tz || 'UTC') }));
+      if (is('POST', 'jobs', 'passport')) { manager.stampPart(id); return ok(); }
+      if (at('POST', '/api/cheap')) { onlyHere(); manager.setCheap(b); return ok(); }
+      if (at('POST', '/api/codes')) return json(res, 200, b.forget ? (manager.dropCode(b.code), { ok: true }) : { code: manager.saveCode(b) });
+      if (is('POST', 'printers', 'nozzle')) { manager.saveNozzle(id, b.tool, b); return ok(); }
       if (at('POST', '/api/stagger')) { onlyHere(); manager.setStagger(b); return ok(); }
-      if (at('POST', '/api/queue/start')) return json(res, 200, manager.startNext(b.printers, session?.person || ''));
+      if (at('POST', '/api/queue/start')) return json(res, 200, b.cheap ? manager.planNext(b.printers, session?.person || '') : manager.startNext(b.printers, session?.person || ''));
       if (at('POST', '/api/detect/test')) { onlyHere(); return json(res, 200, await manager.testDetect(b)); }
       if (at('POST', '/api/spoolman')) { onlyHere(); await manager.setSpoolman(b); return ok(); }
       if (at('POST', '/api/spoolman/test')) { onlyHere(); const c = { ...manager.smConf(), ...(typeof b.url === 'string' && { url: b.url }), ...(typeof b.key === 'string' && b.key && { key: b.key }) }; return json(res, 200, await manager.testSpoolman(c)); }

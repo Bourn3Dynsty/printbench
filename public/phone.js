@@ -66,10 +66,11 @@ export function appsCard(apps, reload) {
     newer && h('p', { class: 'dim small' }, 'Open the downloaded file to install it over this one. You stay signed in.'),
     native === 'windows' && turn('start', 'Start with Windows', 'It waits next to the clock and shows alerts.'),
     native === 'android' && shell.battery === false && h('div', { class: 'line' }, h('span', null, 'Let it run in the background', h('small', null, 'Android may delay alerts to save battery. Allow this app to run without limits to get them at once.')), h('button', { onclick: () => change({ do: 'battery' }).then(reload, x => toast(x.message)) }, 'Allow')),
+    native === 'android' && h('p', { class: 'dim small' }, 'Home screen widget: hold an empty spot on your home screen, choose Widgets, then Print Bench. With alerts on it follows along at once, otherwise every half hour.'),
     h('div', null, h('button', { onclick: () => tell({ do: 'server' }) }, 'Connect to another server')));
 }
 
-const KINDS = [['problem', 'A print fails, pauses, loses contact or has a problem'], ['done', 'A print finishes, or drying is done'], ['layer', 'The first layer is done'], ['progress', 'Progress at 25, 50 and 75%, without a sound'], ['start', 'A print starts'], ['care', 'Maintenance is due, or an AMS is damp'], ['tips', 'AI advice after a failed print or a printer error'], ['deals', 'Daily filament prices'], ['digest', 'Evening summary of the day']];
+const KINDS = [['problem', 'A print fails, pauses, loses contact or has a problem'], ['done', 'A print finishes, or drying is done'], ['layer', 'The first layer is done'], ['progress', 'Progress at 25, 50 and 75%, without a sound'], ['start', 'A print starts'], ['care', 'Maintenance or a nozzle is due, an AMS is damp, or a filament runs out soon'], ['tips', 'AI advice after a failed print or a printer error'], ['deals', 'Daily filament prices'], ['digest', 'Evening summary of the day']];
 export function alertCard(st, sub, reload) {
   // In the app for Windows or Android the choices are kept in the app, which listens for alerts itself.
   const title = 'Alerts on this device', kinds = native ? shell.alerts?.kinds : sub && st.alerts.kinds, options = (native ? shell.alerts?.options : st.alerts.options) || {}, boss = ['owner', 'operator'].includes(app.me.role);
@@ -99,7 +100,7 @@ export function alertCard(st, sub, reload) {
   });
   const hours = [...Array(24)].map((_, i) => [i, new Date(2000, 0, 1, i).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })]);
   const hour = (name, label) => field(label, select(name, hours, quiet[name], { onchange: e => save(kinds, { ...options, quiet: { ...quiet, [name]: +e.target.value, tz } }).then(reload, x => { toast(x.message); reload(); }) }));
-  return card(title, [...KINDS, ...(boss ? [['ask', 'Someone asks for a print']] : [])].map(box),
+  return card(title, native && kinds.includes('problem') && h('p', { class: 'dim small' }, 'You also hear about it when Print Bench itself stops answering for a few minutes during a print.'), [...KINDS, ...(boss ? [['ask', 'Someone asks for a print']] : [])].map(box),
     printers.length > 1 && [h('h3', null, 'From'), printers.map(pick)],
     h('h3', null, 'At night'), tick(!!quiet, 'Quiet hours: only problems make a sound', on => save(kinds, { ...options, quiet: on ? { from: 22, to: 7, tz } : null })), quiet && h('div', { class: 'pair' }, hour('from', 'From'), hour('to', 'Until')),
     h('div', { class: 'row' }, h('button', { onclick: act(() => api('POST', '/api/alerts/test', native ? { app: true } : { endpoint: sub.endpoint }), true) }, 'Send a test'),

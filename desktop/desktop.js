@@ -52,7 +52,7 @@ export class Desktop {
     this.say(`Sent ${query.name}`);
   }
   async state() {
-    return JSON.stringify({ service: this.service, own: true, slicers: (await this.launcher.list()).map(s => s.id), slices: await this.slicer.models().catch(() => []), downloads: !!this.dl().since, move: !!this.dl().move, alerts: this.config.alerts !== false, backups: this.config.backups !== false, kept: this.newestKept() || '', folder: this.sendDir, folders: this.foldersView(), bad: this.inboxView().bad, version: this.version, autostart: this.autostart.file && !process.env.PRINT_BENCH_APP ? this.autostart.on : null });
+    return JSON.stringify({ service: this.service, own: true, tune: true, slicers: (await this.launcher.list()).map(s => s.id), slices: await this.slicer.models().catch(() => []), downloads: !!this.dl().since, move: !!this.dl().move, alerts: this.config.alerts !== false, backups: this.config.backups !== false, kept: this.newestKept() || '', folder: this.sendDir, folders: this.foldersView(), bad: this.inboxView().bad, version: this.version, autostart: this.autostart.file && !process.env.PRINT_BENCH_APP ? this.autostart.on : null });
   }
   changed() { if (this.online) this.state().then(s => this.call('/desktop/state', s)).catch(() => {}); }
 

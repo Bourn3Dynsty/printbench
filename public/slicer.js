@@ -7,6 +7,8 @@ import { layerDialog, layerView } from './viewer.js';
 import { modelView, PLATES } from './stage.js';
 import { pickFilament } from './match.js';
 import { saveRecipe } from './recipes.js';
+import { tunedHint } from './tune.js';
+import { lessonsFor } from './better.js';
 
 /** The editor reads STL, OBJ and 3MF itself, so it works on any device. */
 export const canArrange = s => /\.(stl|obj|3mf)$/i.test(s.name);
@@ -41,10 +43,10 @@ export async function sliceDialog(s, printerId, then = 'print', laid = null) {
     return parts.map((c, i) => {
       const best = c.color ? [...slots].sort((a, b) => far(c.color, a.color) - far(c.color, b.color))[0] : slots.find(x => x.loaded) || slots[0];
       const spool = select(`slot${i}`, [...slots.map(x => [String(x.id), `${x.label}: ${!x.name ? x.type : x.name.toUpperCase().includes(x.type.toUpperCase()) ? x.name : `${x.name} ${x.type}`}`]), ['', slots.length ? 'Another filament' : 'No filament reported']], best ? String(best.id) : '');
-      const kind = h('select', { name: `kind${i}`, required: true }, h('option', { value: '' }, 'Choose…'), mineFirst(choices.own?.filaments, choices.filaments)), dot = h('span', { class: 'dot' });
-      const set = () => { const x = slots.find(y => String(y.id) === spool.value); kind.value = pickFilament(x, choices.filaments)?.name || ''; dot.style.setProperty('--c', x?.color || c.color || '#808080'); tint(i, x?.color || c.color); };
+      const kind = h('select', { name: `kind${i}`, required: true }, h('option', { value: '' }, 'Choose…'), mineFirst(choices.own?.filaments, choices.filaments)), dot = h('span', { class: 'dot' }), tuned = h('small');
+      const set = () => { const x = slots.find(y => String(y.id) === spool.value); kind.value = pickFilament(x, choices.filaments)?.name || ''; dot.style.setProperty('--c', x?.color || c.color || '#808080'); tint(i, x?.color || c.color); tuned.textContent = x ? tunedHint(p.id, x.id) : ''; };
       spool.addEventListener('change', set); set();
-      return h('div', { class: 'pair' }, field(h('span', null, c.color ? [h('span', { class: 'dot', color: c.color }), ` Color ${i + 1} prints with`] : [dot, ' Print with']), spool), field('Filament settings', kind));
+      return h('div', { class: 'pair' }, field(h('span', null, c.color ? [h('span', { class: 'dot', color: c.color }), ` Color ${i + 1} prints with`] : [dot, ' Print with']), spool), field('Filament settings', [kind, tuned]));
     });
   };
   const load = async () => {
@@ -53,7 +55,7 @@ export async function sliceDialog(s, printerId, then = 'print', laid = null) {
     const now = nozzle.value; nozzle.replaceChildren(...choices.nozzles.map(n => h('option', { value: n }, `${n} mm`))); nozzle.value = now;
     quality.replaceChildren(...mineFirst(choices.own?.qualities, choices.qualities));
     quality.value = ([...choices.own?.qualities || [], ...choices.qualities].find(q => q.name === was.quality) || choices.qualities.find(q => q.usual) || choices.qualities.find(q => /^0\.20mm Standard/.test(q.label)) || choices.qualities[0])?.name || '';
-    bring(); box.replaceChildren(...rows()); if (choices.area) shape?.set({ area: { ...choices.area, height: choices.area.height || PLATES[printer().model]?.height } }); by.textContent = `${choices.slicer} does the slicing on ${placed(choices.where)}, with its own settings for this printer.`; submit.disabled = false;
+    bring(); box.replaceChildren(...[...rows(), lessonsFor(s.name, printer().id)].filter(Boolean)); if (choices.area) shape?.set({ area: { ...choices.area, height: choices.area.height || PLATES[printer().model]?.height } }); by.textContent = `${choices.slicer} does the slicing on ${placed(choices.where)}, with its own settings for this printer.`; submit.disabled = false;
   };
   const { submit } = open(laid ? `Slice ${s.name} as laid out` : `Slice ${s.name}`, [shape?.el,
     h('div', { class: 'pair' }, field('Printer', where), field('Nozzle', nozzle)), field('Quality', quality), box,
@@ -140,5 +142,5 @@ export async function printNow(f, plate, p) {
 }
 
 /** What is being sliced, at the top of Files. */
-export const sliceStrip = () => app.data.slices.length > 0 && h('section', { class: 'panel', 'aria-label': 'Slicing' }, h('ul', { class: 'tapes' }, app.data.slices.map(s => h('li', { class: 'row' }, h('div', { class: 'grow' }, h('p', { class: 'clip' }, s.name), h('p', { class: s.state === 'failed' ? 'due small' : 'dim small' }, s.state === 'busy' ? `Slicing on ${placed(s.where)}${s.recipe ? `, with ${s.recipe}` : ''}…` : s.state === 'done' ? 'Sliced' : s.error)),
+export const sliceStrip = () => app.data.slices.length > 0 && h('section', { class: 'panel', 'aria-label': 'Slicing' }, h('ul', { class: 'tapes' }, app.data.slices.map(s => h('li', { class: 'row' }, h('div', { class: 'grow' }, h('p', { class: 'clip' }, s.name), h('p', { class: s.state === 'failed' ? 'due small' : 'dim small' }, s.state === 'busy' ? `Slicing on ${placed(s.where)}${s.recipe ? `, with ${s.recipe}` : ''}…` : s.state === 'done' ? `Sliced for ${app.data.printers.find(p => p.id === s.printerId)?.name || 'your printer'}` : s.error)),
   s.state === 'done' && h('button', { onclick: () => waitDialog(s.id, s.name) }, 'Open'), s.state !== 'busy' && iconButton('close', `Dismiss ${s.name}`, () => api('DELETE', `/api/slices/${s.id}`).catch(e => toast(e.message)), { small: true })))));

@@ -33,6 +33,7 @@ import android.graphics.Insets;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.nfc.NfcAdapter;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
@@ -76,12 +77,12 @@ import org.json.JSONTokener;
 /** The page of your Print Bench server in an app of its own, and the screen to choose the server. See public/native.js. */
 public class MainActivity extends Activity {
   private static final int DARK = 0xff15191d, PANEL = 0xff22282e, INK = 0xffeef2f6, DIM = 0xffa0abb7, BLUE = 0xff2f7df6, BAD = 0xffff8f97;
-  private static final int PICK = 1, NOTIFY = 2, BATTERY = 3;
+  private static final int PICK = 1, NOTIFY = 2, BATTERY = 3, SHOOT = 4;
   private final Handler ui = new Handler(Looper.getMainLooper());
   private final List<String[]> waiting = new ArrayList<>(); // events for the page, kept until it says hello
   private FrameLayout root; private WebView web; private View connect, lost, full; private WebChromeClient.CustomViewCallback fullDone;
   private EditText address; private TextView said, why; private LinearLayout found; private Button go, find, cancel;
-  private ValueCallback<Uri[]> picking; private String server, goTo, wanted, version = ""; private boolean pageUp, inFront, broken;
+  private ValueCallback<Uri[]> picking; private String server, goTo, wanted, version = ""; private boolean pageUp, inFront, broken, tags; private Uri shot;
 
   @Override protected void onCreate(Bundle saved) {
     super.onCreate(saved);
@@ -120,6 +121,7 @@ public class MainActivity extends Activity {
       @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> done, FileChooserParams p) {
         if (picking != null) picking.onReceiveValue(null);
         picking = done; boolean pictures = p.getAcceptTypes().length > 0; for (String t : p.getAcceptTypes()) pictures &= t.startsWith("image/");
+        if (pictures && p.isCaptureEnabled() && shoot()) return true;
         Intent i = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType(pictures ? "image/*" : "*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, p.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
         try { startActivityForResult(i, PICK); } catch (ActivityNotFoundException e) { picking = null; return false; }
         return true;
@@ -129,6 +131,30 @@ public class MainActivity extends Activity {
     });
     w.setDownloadListener((url, agent, disposition, type, length) -> download(url, disposition, type));
     return w;
+  }
+  /** Opens the camera for one photo, such as of a barcode. Needs no permission, as the camera app takes it. */
+  private boolean shoot() {
+    try {
+      dropShot(); ContentValues v = new ContentValues(); v.put(MediaStore.Images.Media.DISPLAY_NAME, "print-bench-scan.jpg"); v.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
+      shot = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v); if (shot == null) return false;
+      Intent i = new Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, shot).addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION); i.setClipData(ClipData.newRawUri("", shot));
+      startActivityForResult(i, SHOOT); return true;
+    } catch (RuntimeException e) { dropShot(); return false; } // no camera: choose a picture instead
+  }
+  /** The photo is only for reading the code, so it does not stay in the gallery. */
+  private void dropShot() { Uri u = shot; shot = null; if (u != null) try { getContentResolver().delete(u, null, null); } catch (RuntimeException e) { /* already gone */ } }
+
+  // ---- NFC stickers. Only while the page asks for it, because paying with the phone does not work meanwhile.
+  private NfcAdapter nfc() { NfcAdapter n = NfcAdapter.getDefaultAdapter(this); return n != null && n.isEnabled() ? n : null; }
+  private void readTags() {
+    NfcAdapter n = nfc(); if (n == null || !inFront) return;
+    try {
+      if (!tags) { n.disableReaderMode(this); return; }
+      n.enableReaderMode(this, t -> {
+        StringBuilder id = new StringBuilder(); for (byte b : t.getId()) id.append(String.format("%02X", b));
+        ui.post(() -> { if (!isDestroyed() && pageUp) try { event("tag", new JSONObject().put("id", id.toString())); } catch (JSONException e) { throw new IllegalStateException(e); } });
+      }, NfcAdapter.FLAG_READER_NFC_A | NfcAdapter.FLAG_READER_NFC_B | NfcAdapter.FLAG_READER_NFC_F | NfcAdapter.FLAG_READER_NFC_V | NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK, null);
+    } catch (RuntimeException e) { android.util.Log.w("PrintBench", "NFC", e); }
   }
   private void bars(boolean on) {
     if (Build.VERSION.SDK_INT >= 30) { if (on) getWindow().getInsetsController().show(WindowInsets.Type.systemBars()); else getWindow().getInsetsController().hide(WindowInsets.Type.systemBars()); }
@@ -157,10 +183,10 @@ public class MainActivity extends Activity {
     why.setText(server + " does not answer. Check that the server is on and, away from home, that Tailscale is connected. This tries again by itself."); only(lost);
     ui.removeCallbacks(again); ui.postDelayed(again, 5000);
   }
-  @Override protected void onResume() { super.onResume(); inFront = true; web.onResume(); if (lost.getVisibility() == View.VISIBLE) open(); if (pageUp) state(null); }
-  @Override protected void onPause() { inFront = false; CookieManager.getInstance().flush(); if (AlertService.signedOut) AlertService.update(this); super.onPause(); }
+  @Override protected void onResume() { super.onResume(); inFront = true; web.onResume(); readTags(); if (lost.getVisibility() == View.VISIBLE) open(); if (pageUp) state(null); }
+  @Override protected void onPause() { inFront = false; CookieManager.getInstance().flush(); if (AlertService.signedOut) AlertService.update(this); android.content.Context c = getApplicationContext(); new Thread(() -> PrinterWidget.fetch(c)).start(); super.onPause(); }
   @Override protected void onStop() { web.onPause(); super.onStop(); }
-  @Override protected void onDestroy() { ui.removeCallbacksAndMessages(null); root.removeAllViews(); web.destroy(); super.onDestroy(); }
+  @Override protected void onDestroy() { ui.removeCallbacksAndMessages(null); dropShot(); root.removeAllViews(); web.destroy(); super.onDestroy(); }
   @Override public void onBackPressed() {
     if (full != null) { fullDone.onCustomViewHidden(); return; }
     if (connect.getVisibility() == View.VISIBLE && cancel.getVisibility() == View.VISIBLE) { only(web); return; }
@@ -179,7 +205,7 @@ public class MainActivity extends Activity {
   private void state(String error) {
     try {
       String alerts = Server.alerts(this);
-      event("state", new JSONObject().put("version", version).put("server", server).put("pc", Build.MODEL).put("battery", unlimited()).put("alerts", alerts == null ? JSONObject.NULL : new JSONObject(alerts)).putOpt("error", error));
+      event("state", new JSONObject().put("version", version).put("server", server).put("pc", Build.MODEL).put("battery", unlimited()).put("nfc", nfc() != null).put("alerts", alerts == null ? JSONObject.NULL : new JSONObject(alerts)).putOpt("error", error));
     } catch (JSONException e) { throw new IllegalStateException(e); }
   }
   private void heard(String json) {
@@ -195,6 +221,7 @@ public class MainActivity extends Activity {
           break;
         }
         case "battery": startActivityForResult(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName())), BATTERY); break;
+        case "nfc": { boolean on = m.optBoolean("on"); if (on != tags) { tags = on; readTags(); } break; }
         case "server": choose(); break;
         case "save": save(m.getString("name"), m.optString("type"), m.getString("data")); break;
         case "progress": break; // Android has no place for it
@@ -209,6 +236,12 @@ public class MainActivity extends Activity {
   @Override public void onRequestPermissionsResult(int code, String[] what, int[] got) { if (code == NOTIFY && wanted != null) alertsOn(); }
   @Override protected void onActivityResult(int code, int result, Intent data) {
     if (code == BATTERY) { state(null); return; }
+    if (code == SHOOT) {
+      boolean got = result == RESULT_OK && shot != null;
+      if (picking != null) { picking.onReceiveValue(got ? new Uri[] {shot} : null); picking = null; }
+      if (got) ui.postDelayed(this::dropShot, 120000); else dropShot(); // the page reads it meanwhile
+      return;
+    }
     if (code != PICK || picking == null) return;
     List<Uri> all = new ArrayList<>();
     if (result == RESULT_OK && data != null) { ClipData c = data.getClipData(); if (c != null) for (int i = 0; i < c.getItemCount(); i++) all.add(c.getItemAt(i).getUri()); else if (data.getData() != null) all.add(data.getData()); }
@@ -291,7 +324,7 @@ public class MainActivity extends Activity {
     new Thread(() -> { boolean yes = Server.isPrintBench(url, 8000); ui.post(() -> { if (isDestroyed()) return; busy(false); if (yes) connected(url); else say("Print Bench did not answer at " + url + ". Check the address, that the server is running, and that this phone is on the same Wi-Fi or on Tailscale.", true); }); }).start();
   }
   private void connected(String url) {
-    if (!url.equals(server)) { Server.memory(this).edit().putString("server", url).remove("alerts").remove("since").apply(); server = url; pageUp = false; web.clearHistory(); AlertService.update(this); }
+    if (!url.equals(server)) { Server.memory(this).edit().putString("server", url).remove("alerts").remove("since").apply(); Silence.forget(this); server = url; pageUp = false; web.clearHistory(); AlertService.update(this); }
     open();
   }
   private void search() {

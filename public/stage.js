@@ -13,6 +13,7 @@ export const seen = hex => { const c = /^#[0-9a-f]{6}/i.test(hex || '') ? [1, 3,
 
 /** Reads the parts the server sends: a short header, then each part's corners, triangles, and the filament of each. */
 export async function partsOf(s, plate = 1) {
+  if (s.parts) return s.parts; // made on this page, like a design that is not saved yet
   const r = await fetch(`/api/shapes/${s.id}/parts?plate=${plate}`).catch(() => null);
   if (!r) throw new Error("Can't reach Print Bench.");
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'The model could not be read.');
@@ -137,7 +138,7 @@ export function shapeOf(T, p) {
 }
 
 /** Puts a model on a stage. Returns what can be changed about it afterwards. */
-function putModel(st, parts, { colors, area = null, scale = 1, copies = 1 }) {
+export function putModel(st, parts, { colors, area = null, scale = 1, copies = 1 }) {
   const { T } = st, mats = Array.from({ length: 16 }, () => new T.MeshStandardMaterial({ flatShading: true, roughness: 0.62, metalness: 0.02 })), lot = new T.Group(); st.scene.add(lot);
   const tris = parts.reduce((t, p) => t + p.tris.length / 3, 0), geo = parts.map(p => shapeOf(T, p)), rims = tris < 90000 ? geo.map(g => new T.EdgesGeometry(g, 32)) : null, rim = new T.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28 });
   const own = parts.map(p => { const m = p.place; return new T.Matrix4().set(m[0], m[3], m[6], m[9], m[1], m[4], m[7], m[10], m[2], m[5], m[8], m[11], 0, 0, 0, 1); });

@@ -2,6 +2,8 @@
 import { h, dialog } from './ui.js';
 import { app, icon, stateOf, grams, time } from './common.js';
 import { files } from './library.js';
+import { runs } from './asks.js';
+import { askDialog } from './askbox.js';
 
 const has = (text, words) => words.every(w => text.toLowerCase().includes(w));
 /** Every result is { pic, name, note } and where it leads: go (a page), run (an action), file or job. extra holds pages and actions from the app itself. */
@@ -17,6 +19,8 @@ function find(q, extra) {
   add(app.data.shapes, s => `${s.name} ${s.folder} ${s.note}`, s => ({ pic: 'projects', name: s.name, note: 'Model', run: () => { files.kind = 'models'; files.folder = null; files.q = s.name; app.go('files'); } }));
   add(spools, s => `${s.name} ${s.material} ${s.brand}`, s => ({ pic: 'filament', name: s.name, note: `${grams(s.remaining)} left`, go: `spool/${s.id}` }));
   add(history, j => `${j.name} ${j.printer} ${j.remark}`, j => ({ pic: 'history', name: j.name, note: `${j.printer}, ${new Date(j.ended).toLocaleDateString([], { day: 'numeric', month: 'short' })}`, job: j }));
+  // A question, or words that find nothing, can be asked instead.
+  if (runs() && (words.length > 3 || q.includes('?'))) { const ask = { pic: 'search', name: `Ask: ${q.trim()}`, note: 'Your workshop', run: () => askDialog(q.trim()) }; if (q.includes('?')) out.unshift(ask); else out.push(ask); }
   return out;
 }
 export function searchDialog(extra, { file, job }) {

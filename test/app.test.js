@@ -1165,6 +1165,7 @@ test('downloads: older ones on request, and moved out of Downloads once added', 
   fs.mkdirSync(box); fs.writeFileSync(path.join(box, 'older.stl'), stl('older')); fs.utimesSync(path.join(box, 'older.stl'), new Date(Date.now() - 60000), new Date(Date.now() - 60000)); fs.writeFileSync(path.join(box, 'notes.pdf'), 'x');
   m.downloadsDir = box; m.sendDir = path.join(dir, 'PB'); m.dlState = null; m.dlSeen = null;
   const had = m.snapshot().shapes.length, t = Date.now() + 1000, step = async n => { await m.sweepDownloads(t + n); };
+  await new Promise(ok => setTimeout(ok, 30)); // a file made in the same millisecond would count as new
   assert.equal((await api('POST', '/api/downloads', { on: true, move: true })).status, 200);
   assert.equal(m.snapshot().downloads.move, true);
   await step(0); await step(4000); assert.equal(m.snapshot().shapes.length, had); // older files wait to be asked for

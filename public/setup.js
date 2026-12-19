@@ -1,4 +1,7 @@
 // The Settings page: printers, how the app looks and behaves, phone access, alerts and signed-in devices. Also the sign-in form.
+import { cheapCard } from './cheap.js';
+import { updateCard } from './update.js';
+import { eyesCard, clearCard, everyCard } from './watch.js';
 import { $, h, api, act, open, field, select, toast, hooks } from './ui.js';
 import { app, choices, stateOf, iconButton, theme } from './common.js';
 import { programsCard, peopleCard, ownPasswordCard } from './programs.js';
@@ -29,7 +32,7 @@ export async function loadSetup() {
   } catch (e) { $('.setup')?.replaceChildren(h('p', { class: 'error' }, e.message)); return; }
   $('.setup')?.replaceChildren(...[app.me.admin && printersCard(), app.me.admin && friendsCard(loadSetup), bambu, desk, programs, app.me.person && ownPasswordCard(() => hooks.signedOut()), second, own, appsCard(apps, loadSetup), lookCard(), app.me.admin && printingCard(), app.me.admin && presetCard(), app.me.admin && costCard(),
     ...(st.web ? [appCard(st), alertCard(st, sub, loadSetup), app.me.admin && people, devicesCard(st), app.me.admin && passwordCard(), signOutCard(st)]
-      : st.local ? [phoneCard(st), alertCard(st, sub, loadSetup), people, devicesCard(st), st.autostart !== null && startCard(st)] : [appCard(st), alertCard(st, sub, loadSetup), signOutCard(st)]), hooks2 && hookCard(hooks2), home, app.me.admin && logCard(), app.me.admin && moveCard(), days, app.me.admin && staggerCard(), app.me.admin && detectCard(), app.me.admin && systemCard()].filter(Boolean));
+      : st.local ? [phoneCard(st), alertCard(st, sub, loadSetup), people, devicesCard(st), st.autostart !== null && startCard(st)] : [appCard(st), alertCard(st, sub, loadSetup), signOutCard(st)]), hooks2 && hookCard(hooks2), home, app.me.admin && logCard(), app.me.admin && updateCard(), app.me.admin && moveCard(), days, app.me.admin && staggerCard(), app.me.admin && everyCard(), app.me.admin && cheapCard(), app.me.admin && eyesCard(), app.me.admin && detectCard(), app.me.admin && clearCard(), app.me.admin && systemCard()].filter(Boolean));
 }
 
 function printersCard() {
@@ -37,7 +40,7 @@ function printersCard() {
   return card('Printers', printers.length ? h('ul', { class: 'queue' }, printers.map(p => h('li', null, h('div', { class: 'row between' },
     h('div', { class: 'grow' }, h('p', { class: 'clip' }, p.name), h('p', { class: 'dim small clip num' }, `${models[p.model].name.replace('Bambu Lab ', '')}, ${p.host}`)),
     !p.status.online && stateOf(p), h('button', { 'aria-label': `Check ${p.name}`, onclick: () => checkPrinter(p) }, 'Check'), h('button', { 'aria-label': `Edit ${p.name}`, onclick: () => printerDialog(p) }, 'Edit'))))) : h('p', { class: 'dim' }, 'None yet.'),
-  h('div', null, h('button', { onclick: addPrinter }, 'Add printer')));
+  h('div', { class: 'row' }, h('button', { onclick: addPrinter }, 'Add printer'), printers.length > 0 && h('button', { onclick: () => app.go('check') }, 'Check what works')));
 }
 
 /** Failure detection with your own Obico ML server. */

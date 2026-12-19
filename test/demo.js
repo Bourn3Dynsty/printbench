@@ -7,6 +7,7 @@ import zlib from 'node:zlib';
 import { Manager } from '../lib/manager.js';
 import { createApp } from '../server.js';
 import { Slicer } from '../lib/slice.js';
+import { STARTERS } from '../public/partkit.js';
 import { Launcher } from '../lib/launch.js';
 import { hookStl, planter3mf } from './shape.js';
 import { Tailscale, Autostart } from '../lib/access.js';
@@ -25,6 +26,8 @@ const kept = async (url, o) => {
 };
 const port = Number(process.env.PORT) || 8485;
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'printbench-demo-'));
+// Stopped the hard way, a demo leaves its folder behind. Those from before today go now.
+for (const n of fs.readdirSync(os.tmpdir())) if (/^printbench-demo-\w{6}$/.test(n)) { const old = path.join(os.tmpdir(), n); try { if (Date.now() - fs.statSync(old).mtimeMs > 864e5) fs.rmSync(old, { recursive: true, force: true }); } catch { /* still in use */ } }
 
 /** A plain picture of a shaded ball, to stand in for a slicer preview. */
 function picture([r, g, b]) {
@@ -58,6 +61,10 @@ const demoAi = { env: { ANTHROPIC_API_KEY: 'demo' }, sdk: async () => ({ default
     { title: 'Two-tone self-watering planter', why: 'Your green and white PLA together, building on your planter searches.', colors: ['PLA Basic', 'PolyTerra PLA'], search: 'self watering planter', printer: 'X1 Carbon' },
     { title: 'Cable clips in your desk colors', why: 'Quick and useful, and you printed clips before.', colors: [], search: 'cable clip', printer: '' },
     { title: 'Articulated dragon in orange PETG', why: 'A fun print for the orange PETG that is running low.', colors: [], search: 'articulated dragon', printer: 'H2C' }] }) }] };
+  if (/about their own 3D printing workshop/.test(r.system || '')) return { stop_reason: 'end_turn', usage: { input_tokens: 2200, output_tokens: 120 }, content: [{ type: 'text', text: JSON.stringify({ kind: 'other', file: '', count: 0, material: '', color: '', by: '', answer: '(Demo answer) You printed mostly PLA lately, and the X1 Carbon did most of it.' }) }] };
+  const say = x => ({ stop_reason: 'end_turn', usage: { input_tokens: 2500, output_tokens: 900 }, content: [{ type: 'text', text: JSON.stringify(x) }] });
+  if (/You design simple functional parts/.test(r.system || '')) return say({ ...STARTERS[0], note: '(Demo answer) Screw it to the wall and hang the pipe in the hook.' });
+  if (/You judge 3D printing test pieces/.test(r.system || '')) return say({ best: 3, sure: 'high', why: '(Demo answer) Step 3 has a straight bridge and no strings.', seen: 5 });
   if (r.output_config?.format) return { stop_reason: 'end_turn', usage: { input_tokens: 3500, output_tokens: 500 }, content: [{ type: 'text', text: JSON.stringify({ summary: '(Demo answer) The print most likely came loose from the plate early on: the first layer had too little grip for this PETG.', causes: [{ cause: 'Poor first-layer grip', likelihood: 'high', why: 'It stopped in the first fifth, which is when a part lets go.' }, { cause: 'Wet filament', likelihood: 'medium', why: 'No drying is noted for this spool.' }], fixes: [{ step: 'Clean the plate', detail: 'Warm water and dish soap, then do not touch it.' }, { step: 'Dry the spool', detail: '65 °C for 6 to 8 hours.' }, { step: 'Add a brim', detail: '5 mm is enough for tall parts.' }], settings: [{ setting: 'Brim type', now: 'No brim', suggest: 'Outer brim only, 5 mm', why: 'More grip at the edges.' }, { setting: 'Bed temperature (first layer)', now: '70', suggest: '75', why: 'PETG grips better a little warmer.' }], photo: '' }) }] };
   const asked = [...r.messages[0].content.matchAll(/^(\d+)\. (.+?) \(/gm)];
   return { stop_reason: 'tool_use', usage: { input_tokens: 18000, output_tokens: 900, server_tool_use: { web_search_requests: 4 } }, content: [{ type: 'tool_use', id: 't', name: 'report_offers', input: { offers: asked.map(([, n, title], i) => ({ target: +n, title: `${title} (demo)`, brand: 'Polymaker', color: title.split(' ').slice(-2).join(' '), link: `https://www.amazon.com/dp/B0DEMO${String(1000 + i)}`, price: 14.99 + i, grams: 1000, in_stock: true, rating: 4.6 - i / 10, ratings: 2400 - i * 300 })) } }] };
@@ -134,6 +141,19 @@ for (const [name, folder, note] of [['Wall hook.stl', 'Home', 'PETG, 4 walls'], 
   if (name.endsWith('.3mf')) await make3mf(t, { sliced: false, thumb: null, shape: planter3mf() }); else fs.writeFileSync(t, name.endsWith('.stl') ? hookStl() : 'ISO-10303-21;\n'.repeat(4000));
   await m.addAny(t, name, folder); if (note) m.editShape(m.shapeList()[0].id, { folder, note });
 }
+// Tuned filament, a test that waits for its result, a design with its sizes, and orders from a shop.
+const tuned = m.tuneKey(ids.x1c, 0);
+m.db.run('INSERT INTO tunes (printer_id, key, label, material, heat, flow, shrink, wall, hole, at) VALUES (?, ?, ?, ?, 215, 0.97, 99.7, 0.02, 0.08, ?)', ids.x1c, tuned.key, tuned.label, tuned.material, Date.now() - 5 * DAY);
+m.db.run("INSERT INTO tests (kind, printer_id, key, label, material, levels, created, file_id) VALUES ('heat', ?, ?, ?, ?, '[230,220,210,200,190]', ?, ?)", ids.h2c, 'polymaker|petg', 'Polymaker PETG', 'PETG', Date.now(), a);
+await m.saveDesign({ design: STARTERS[0], values: {} }, picture([59, 130, 246]));
+const out8 = d => new Date(Date.now() - d * DAY).toLocaleDateString('en-US');
+m.importOrders(`Sale Date,Item Name,Quantity,Price,Order ID,Variations,Currency,Order Shipping,SKU
+${out8(3)},Cable clips set of three,2,9.50,3301447,Color:Blue,USD,4.20,CLIP
+${out8(1)},Articulated dragon,1,24.00,3301502,Color:Orange,USD,5.10,DRAGON
+${out8(1)},Gift card,1,3.00,3301502,,USD,0,CARD
+${out8(0)},Nine color planter,1,32.00,3301533,,USD,7.90,PLANT`);
+const line8 = t => m.db.get('SELECT id FROM order_lines WHERE title LIKE ?', t).id;
+m.linkWare(line8('Cable%'), { fileId: a, plate: 1, each: 1 }); m.linkWare(line8('Gift%'), { none: true });
 m.addKey({ name: 'OrcaSlicer on the workshop PC', kind: 'slicer' }); m.addKey({ name: 'PrusaSlicer', kind: 'slicer', printerId: ids.u1 }); m.addKey({ name: 'Home Assistant', kind: 'read' });
 
 const why = ['Came off the bed', 'Spaghetti', 'Clogged nozzle', 'Came off the bed', ''];
@@ -165,6 +185,27 @@ for (const id of Object.values(ids)) m.temps.set(id, [...Array(355)].map((_, i) 
   const hot = i > 60 && i < 250, up = Math.min(1, (i - 60) / 18), down = Math.exp(-(i - 250) / 40), k = hot ? up : i >= 250 ? down : 0;
   return [Date.now() - (355 - i) * 1e4, Math.round(24 + 196 * k + (hot && up === 1 ? Math.sin(i) : 0)), Math.round(23 + 37 * k), id === ids.u1 ? null : Math.round(24 + 11 * (i > 60 ? Math.min(1, (i - 60) / 150) : 0))];
 }));
+
+// A filament that fails more than the others, two copies of a file, known barcodes, nozzles and cheap hours.
+m.db.run("UPDATE jobs SET status = 'failed', progress = 12, reason = 'Came off the bed' WHERE ended IS NOT NULL AND materials LIKE '%ABS%' AND id % 2 = 0 AND ended > ?", Date.now() - 90 * DAY);
+{
+  const t = path.join(dir, 'tmp'); fs.copyFileSync(m.filePath(b), t); await m.addFile(t, 'Dragon, articulated (1).gcode'); makeGcode(t, { thumb: picture([245, 124, 0]) }); await m.addFile(t, 'Dragon, articulated v2.gcode');
+  m.db.run('UPDATE files SET added = ? WHERE id = ?', Date.now() - 300 * DAY, c);
+}
+m.saveCode({ code: '6975337031236', what: 'filament', filament: { name: 'Polymaker PolyLite PETG Teal', brand: 'Polymaker', material: 'PETG', color: '#0E8C8C', total: 1000, empty: 140, price: 21.99 } });
+for (const [at, kind, size, used, rough] of [[0, 'brass', 0.4, 9.4, 160], [1, 'hardened', 0.6, 6, 900], [2, '', 0, 2.1, 0]]) { try { m.saveNozzle(ids.u1, at, { kind, size, used }); m.db.run('UPDATE nozzles SET rough = ?, hours = ? WHERE printer_id = ? AND tool = ?', rough, used * 31, ids.u1, at); } catch (e) { console.error(`Nozzles: ${e.message}`); } }
+m.setCheap({ on: true, from: `${String((new Date().getHours() + 3) % 24).padStart(2, '0')}:00`, to: `${String((new Date().getHours() + 11) % 24).padStart(2, '0')}:00`, price: 0.11, tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
+
+// Prints of all sizes for the day plan, the same bracket sliced for two printers, and spools with a little left.
+{
+  const t = path.join(dir, 'tmp'), one = (type, color, g, seconds, objects) => ({ plates: [{ filaments: [{ id: 1, type, color, g }], seconds, objects }], thumb: picture([90, 90, 100]) });
+  const put = async (name, model, ...a) => { await make3mf(t, { model, ...one(...a) }); return m.addFile(t, name); };
+  const four = [[21, 'Shelf bracket'], [22, 'Shelf bracket'], [23, 'Shelf bracket'], [24, 'Shelf bracket']];
+  const x1 = await put('Shelf bracket.gcode.3mf', 'Bambu Lab X1 Carbon', 'PETG', '#1C1C1E', 62, 11400, four); await put('Shelf bracket v2.gcode.3mf', 'Bambu Lab H2C', 'PETG', '#1C1C1E', 60, 9000, four);
+  const big = await put('Gearbox housing.gcode.3mf', 'Bambu Lab X1 Carbon', 'PLA', '#1F6FEB', 145, 31200), ring = await put('Key ring.gcode.3mf', 'Bambu Lab X1 Carbon', 'PLA', '#FFFFFF', 18, 2400); await put('Cable tie.gcode.3mf', 'Bambu Lab X1 Carbon', 'PETG', '#E4572E', 26, 3000);
+  m.addWaiting({ fileId: x1, plate: 1, copies: 2, due: eve(1) }); m.addWaiting({ fileId: big, plate: 1 }); m.addWaiting({ fileId: ring, plate: 1, copies: 2 });
+  m.setDay({ on: true, up: '07:00', leave: '08:30', back: '18:00', sleep: '23:00', work: [1, 2, 3, 4, 5], tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
+}
 
 // A pretend timelapse on one print: the simulated camera's pictures, squeezed into a moment.
 {
@@ -221,6 +262,24 @@ m.addWant({ kind: 'part', name: 'Hardened steel nozzle 0.4 mm', count: 1, shop: 
 m.addWant({ kind: 'spool', name: 'PLA Basic', detail: 'Jade White, 1 kg', count: 3, shop: 'Bambu Lab', link: 'https://us.store.bambulab.com/products/pla-basic-filament?id=2', price: 19.99, currency: 'USD', spool: { total: 1000, material: 'PLA' } });
 m.orderWants([m.wantList().at(-1).id], true);
 m.addWant({ kind: 'part', name: 'PEI build plate', count: 1, shop: 'Amazon', link: 'https://www.amazon.com/dp/B0ABCDEFGH', price: 24.99, currency: 'USD' });
+// A printer check that found something, an update that is waiting, a spool that is too damp for a planned print, and a print that keeps failing.
+for (const [k, list] of [['u1', { connect: 1, slots: 1, light: 1, camera: 1, send: 1, start: 1, pause: 1, resume: 1, skip: 1, stop: 1 }], ['x1c', { connect: 1, slots: 1, light: 1, camera: 1, send: 1, start: 1, pause: 1, resume: 1, skip: 0, stop: 1 }], ['h2c', { connect: 1, slots: 1 }]]) {
+  for (const [s, ok] of Object.entries(list)) m.noteCheck(ids[k], s, ok ? 'ok' : 'bad', ok ? { connect: 'It answers, and takes the code.', slots: 'You said it works.', light: 'It switched, and the printer said so.', camera: 'A new picture arrived.', send: 'The file is on the printer.', start: 'The printer says it is printing this file.', pause: 'It paused.', resume: 'It went on.', skip: 'It left out "Right square" and goes on with the rest.', stop: 'It stopped. Take the test print off the bed.' }[s] : 'The command was sent, but the printer didn\'t confirm it.');
+}
+{
+  const update = path.join(m.dir, 'update'), tell = () => { fs.writeFileSync(path.join(update, 'status'), `seen=${Math.floor(Date.now() / 1000)}\nstate=idle\nbranch=main\nbehind=3\nnext=0.49.0\nnews=Cameras start faster\nnews=Fix the order of the queue after a restart\nnews=New filament brands\n`); };
+  fs.mkdirSync(update, { recursive: true }); tell(); setInterval(tell, 60000).unref();
+  const t = path.join(dir, 'tmp'); await make3mf(t, { model: 'Bambu Lab X1 Carbon', thumb: picture([228, 87, 46]), plates: [{ filaments: [{ id: 1, type: 'PETG', color: '#E4572E', g: 74 }], seconds: 15000 }] }); const sign = await m.addFile(t, 'Garden sign.gcode.3mf');
+  m.enqueue({ fileId: sign, printerId: ids.x1c2, plate: 1 }); const j = m.db.get('SELECT MAX(id) AS id FROM jobs').id; m.db.run('UPDATE jobs SET start_at = ?, start_with = ? WHERE id = ?', Date.now() + 18 * 36e5, '{"mapping":{"1":2}}', j);
+  m.saveSpool({ name: 'Prusament PETG Orange', brand: 'Prusament', material: 'PETG', color: '#E4572E', total: 1000, remaining: 820, printerId: ids.x1c2, slot: 2 }); m.db.run("UPDATE spools SET dried = ?, air = 380, air_at = ? WHERE name = 'Prusament PETG Orange'", Date.now() - 20 * DAY, Date.now());
+  const hook = m.shapeList().find(s => s.name === 'Wall hook.stl'), set = { nozzle_temperature: ['250'], textured_plate_temp: ['70'], curr_bed_type: 'Textured PEI Plate', initial_layer_speed: '50' };
+  await make3mf(t, { model: 'Bambu Lab X1 Carbon', thumb: picture([120, 120, 130]), plates: [{ filaments: [{ id: 1, type: 'PETG', color: '#222222', g: 12 }], seconds: 2400 }] }); const f = await m.addFile(t, 'Wall hook (X1 Carbon, 0.20mm).gcode.3mf');
+  m.db.run('UPDATE files SET meta = ? WHERE id = ?', JSON.stringify({ ...m.file(f).meta, settings: set }), f); m.files = null; m.noteMade(f, hook.id, { brim: 'auto', support: 'none' }, []);
+  for (const n of [3, 2, 1]) m.db.run("INSERT INTO jobs (printer_id, file_id, name, plate, status, reason, created, started, ended, progress, grams) VALUES (?, ?, 'Wall hook (X1 Carbon, 0.20mm)', 1, 'failed', 'Came off the bed', 1, ?, ?, 18, 12)", ids.x1c, f, Date.now() - n * 30 * 36e5, Date.now() - n * 30 * 36e5 + 6e5);
+  m.db.run("INSERT INTO trials (shape_id, thing, printer_id, reason, change, title, data, state, good, at, ended) VALUES (?, 'wall hook', ?, 'Came off the bed', 'brim', 'A wide brim', '{\"brim\":\"wide\"}', 'dropped', 0, ?, ?)", hook.id, ids.x1c, Date.now() - 4 * DAY, Date.now() - 3 * DAY);
+  m.db.run("INSERT INTO trials (shape_id, thing, printer_id, reason, change, title, data, state, good, at, ended) VALUES (NULL, 'shelf bracket', ?, 'Spaghetti', 'support', 'Tree supports', '{\"support\":\"tree\"}', 'kept', 1, ?, ?)", ids.h2c, Date.now() - 9 * DAY, Date.now() - 8 * DAY);
+  await m.learnTick(); await m.dryTick();
+}
 app.local.listen(port, '127.0.0.1', () => console.log(`Demo with pretend printers: http://localhost:${port}\nA friend's page: http://localhost:${port}${process.env.DEMO_FRIEND}`));
 process.on('exit', () => { m.close(); try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* Windows may still hold a file */ } });
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => process.exit());

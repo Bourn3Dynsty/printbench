@@ -20,8 +20,8 @@ after(async () => { for (const s of [app.local, app.web]) { s.closeAllConnection
 /** Listens like an app does. next() gives the next alert. */
 async function listen(want, since = 0) {
   const stop = new AbortController(), r = await fetch(`${base}/api/alerts/live?since=${since}&want=${encodeURIComponent(JSON.stringify(want))}`, { signal: stop.signal }), reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
-  let text = ''; const got = [];
-  const next = async () => { while (!got.length) { const { value, done } = await reader.read(); if (done) return null; text += value; const l = text.split('\n'); text = l.pop(); got.push(...l.filter(Boolean).map(x => JSON.parse(x))); } return got.shift(); };
+  let text = ''; const got = []; // lines about what the printers do are left out
+  const next = async () => { while (!got.length) { const { value, done } = await reader.read(); if (done) return null; text += value; const l = text.split('\n'); text = l.pop(); got.push(...l.filter(Boolean).map(x => JSON.parse(x)).filter(x => !x.now)); } return got.shift(); };
   const first = await next(); return { status: r.status, first, next, stop: () => stop.abort() };
 }
 

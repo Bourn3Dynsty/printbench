@@ -31,6 +31,7 @@ const PATHS = {
   power: 'M12 3v8 M7.1 6.3a7 7 0 1 0 9.8 0',
   light: 'M9.5 18h5 M10.5 21h3 M12 3a6 6 0 0 0-3.8 10.6c.8.7 1.3 1.4 1.3 2.4h5c0-1 .5-1.7 1.3-2.4A6 6 0 0 0 12 3z', up: 'M6 14.5 12 8.5l6 6', down: 'M6 9.5l6 6 6-6', left: 'M14.5 6l-6 6 6 6', back: 'M19 12H5 M11 6l-6 6 6 6', right: 'M9.5 6l6 6-6 6',
   home: 'M5 4h4a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z M15 4h4a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z M15 12h4a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1z M5 15h4a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1z', edit: 'M4 20l1-4.5L16.5 4 20 7.5 8.5 19z', check: 'M5 12.5 10 17.5 19.5 7', alert: 'M12 4 21 20H3z M12 10v4.5 M12 17.2v.1', download: 'M12 4v11 M7 10.5l5 5 5-5 M4 20h16', queue: 'M10 6h10 M10 12h10 M10 18h6 M4.500 4.600 7.500 6l-3 1.400z M4.500 10.600 7.500 12l-3 1.400z M4.500 16.600 7.500 18l-3 1.400z', care: 'M14.5 6.5a4 4 0 0 0 5 5L12 19a2.5 2.5 0 0 1-3.5 0L5 15.500a2.500 2.500 0 0 1 0-3.500l7.500-7.500a4 4 0 0 1 5-1L14.500 6.500z', list: 'M4 6h16 M4 12h16 M4 18h16', search: 'M10.5 4a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13z M15.500 15.500 20 20', trash: 'M5 7h14 M10 7V4.500h4V7 M7 7l1 12.500h8L17 7', label: 'M4 4h7l9 9-7 7-9-9z M8 8h.01',
+  scan: 'M4 8V5a1 1 0 0 1 1-1h3 M16 4h3a1 1 0 0 1 1 1v3 M20 16v3a1 1 0 0 1-1 1h-3 M8 20H5a1 1 0 0 1-1-1v-3 M8 8.500v7 M11 8.500v7 M13.500 8.500v7 M16 8.500v7',
   projects: 'M4 7.500 12 3.500l8 4v9l-8 4-8-4z M4 7.500l8 4 8-4 M12 11.500v9', layers: 'M12 4l9 4.500-9 4.500-9-4.500z M3 12.500l9 4.500 9-4.500 M3 16.500 12 21l9-4.500', minus: 'M5 12h14', full: 'M4 9V4h5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5',
   film: 'M4 5h16v14H4z M8 5v14 M16 5v14 M4 9.500h4 M4 14.500h4 M16 9.500h4 M16 14.500h4',
   menu: 'M4 6.500h16 M4 12h16 M4 17.500h16', sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z M12 2.500v2 M12 19.500v2 M2.500 12h2 M19.500 12h2 M5.300 5.300l1.400 1.400 M17.300 17.300l1.400 1.400 M5.300 18.700l1.400-1.400 M17.300 6.700l1.400-1.400', moon: 'M20 14.500A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z', person: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8z M4.500 20.500c.8-4 3.800-6 7.500-6s6.700 2 7.500 6',
@@ -57,6 +58,12 @@ export function saveTable(lines, name) {
   saveBlob(new Blob(['\ufeff' + lines.map(l => l.map(cell).join(',')).join('\r\n')], { type: 'text/csv' }), name);
 }
 export const thumb = (fileId, plate, has) => (has ? h('img', { class: 'thumb', loading: 'lazy', decoding: 'async', src: `/api/files/${fileId}/thumb?plate=${plate}`, alt: '' }) : h('div', { class: 'thumb none' }, icon('files')));
+/** A print that is only for some of the objects on its plate, after the others came out well. */
+export const onlyText = x => {
+  if (!x.only) return '';
+  const ids = JSON.parse(x.only), list = app.data.files.find(f => f.id === x.file_id)?.meta.plates.find(p => p.index === x.plate)?.objects || [], names = ids.map(i => list.find(o => String(o.id ?? o[0]) === String(i))).map(o => o && (o.name ?? o[1]));
+  return names.every(Boolean) ? `Only ${names.join(' and ')}, the rest is left out` : `Only ${ids.length === 1 ? 'one object' : `${ids.length} objects`}, the rest is left out`;
+};
 export const plateOf = j => app.data.files.find(f => f.id === j.file_id)?.meta.plates.find(p => p.index === j.plate);
 export const stateOf = p => h('span', { class: `state ${lookOf(p)}`, title: p.since ? `${STATE[lookOf(p)]} ${since(p.since)}` : null }, STATE[lookOf(p)]);
 
