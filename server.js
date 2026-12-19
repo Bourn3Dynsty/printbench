@@ -34,7 +34,7 @@ import { forPrograms } from './lib/slicers.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.json': 'application/json' };
-const POLICY = "default-src 'self'; img-src 'self' data: blob: https://makerworld.bblmw.com https://media.printables.com https://cdn.shopify.com https://store.bblcdn.com https://store.bblcdn.eu; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'";
+const POLICY = "default-src 'self'; img-src 'self' data: blob: https://makerworld.bblmw.com https://public-cdn.bblmw.com https://media.printables.com https://cdn.shopify.com https://store.bblcdn.com https://store.bblcdn.eu; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'";
 const MAX_UPLOAD = 2 * 1024 ** 3;
 // The secure name only works over HTTPS. On a home network without it, a plain cookie is used instead.
 const COOKIE = '__Host-print-bench', PLAIN = 'print-bench';
@@ -347,7 +347,9 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
     if (at('GET', '/api/shop')) return json(res, 200, await stores.search({ ...Object.fromEntries(url.searchParams), region: manager.prefs.region }));
     if (at('GET', '/api/shop/item')) return json(res, 200, await stores.item({ ...Object.fromEntries(url.searchParams), region: manager.prefs.region }));
     const person = session?.person || '';
-    if (at('GET', '/api/makerworld')) { const r = await makerworld.search(Object.fromEntries(url.searchParams)); if (!Number(url.searchParams.get('page'))) manager.noteSearch(person, 'search', url.searchParams.get('q')); return json(res, 200, r); }
+    if (at('GET', '/api/makerworld')) { const r = await makerworld.search(Object.fromEntries(url.searchParams)); if (!Number(url.searchParams.get('page')) && !url.searchParams.get('quiet')) manager.noteSearch(person, 'search', url.searchParams.get('q')); return json(res, 200, r); }
+    if (at('GET', '/api/makerworld/categories')) return json(res, 200, { list: await makerworld.categories() });
+    if (at('GET', '/api/foryou')) return json(res, 200, await manager.picksFor(person, url.searchParams.get('page') || 0, makerworld));
     // What to print next, from your colors and searches. Only this person's history is used and shown.
     if (at('GET', '/api/ideas')) return json(res, 200, { last: manager.lastIdeas(person), colors: manager.colorsOnHand(), history: manager.searchHistory(person).length });
     // Your Bambu Lab account, only for MakerWorld downloads. Signing in and out is for the owner.
@@ -646,6 +648,8 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
       if (at('POST', '/api/ai/key')) { onlyHere(); manager.scout.setKey(b.key); if (b.key) setTimeout(() => manager.scout.lookIfDue(() => manager.scoutTargets()), 6000).unref(); return ok(); } // the first look starts right away
       if (at('POST', '/api/ai/tips')) { onlyHere(); manager.scout.setTips(b.on); return ok(); }
       if (at('POST', '/api/ideas')) return json(res, 200, await manager.suggestPrints(session?.person || '', { wish: b.wish, colors: Array.isArray(b.colors) ? b.colors.slice(0, 40).map(String) : [] }, makerworld));
+      if (at('POST', '/api/foryou/model')) { manager.pickModel(session?.person || '', b); return ok(); }
+      if (at('POST', '/api/foryou/topic')) { manager.pickTopic(session?.person || '', b); return ok(); }
       if (at('POST', '/api/ideas/forget')) { manager.forgetSearches(session?.person || ''); return ok(); }
       if (is('POST', 'printers', 'plate')) { onlyHere(); await manager.savePlate(id, !!b.other); return ok(); }
       if (is('POST', 'printers', 'rename')) { onlyHere(); manager.renamePrinter(id, b.name); return ok(); }

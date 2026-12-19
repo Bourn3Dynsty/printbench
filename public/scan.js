@@ -156,8 +156,16 @@ const saved = () => app.data.codes.filter(c => c.what === 'filament').map(c => c
 const canLive = () => (native === 'android' ? !!shell.scan : canWatch());
 let heard = null; // what the scanner of the Android app found goes here
 if (native === 'android') addEventListener('native-scanned', e => { const f = heard; heard = null; f?.(e.detail); });
+/** Apps before 0.50 have no scanner, and the first ones open the phone's files when a page asks for a photo. */
+function oldApp() {
+  show('Update the app to scan', h('div', { class: 'stack' }, h('p', null, `The app on this phone is version ${shell.version}. It can't use the camera for scanning yet, the new one can.`),
+    h('ol', { class: 'steps' }, h('li', null, 'Press Get the new app. Your browser opens and downloads it.'), h('li', null, 'Open the downloaded file and choose Install or Update. If Android asks, allow your browser to install apps.'), h('li', null, 'Open Print Bench and press Scan again. You stay signed in.')),
+    h('a', { class: 'button primary', href: '/app/android' }, 'Get the new app')),
+  h('button', { onclick: () => scanDialog() }, 'Type the number instead'), h('button', { onclick: () => dialog.close() }, 'Close'));
+}
 /** The live scanner where there can be one, and otherwise a photo or the number. */
 export function startScan() {
+  if (native === 'android' && shell.version && !('scan' in shell)) return oldApp();
   if (!canLive()) return scanDialog();
   if (dialog.open) dialog.close();
   const label = !!app.data.ai.ready, read = { onCode: c => take(c), onLabel: b => readLabel(b), onType: () => scanDialog(), onFail: t => scanDialog(t) };
@@ -177,10 +185,10 @@ export function scanDialog(problem = '') {
     try { const pic = await createImageBitmap(f), code = readImage(pic, pic.width, pic.height, undefined, boxy) || await detect(pic); pic.close(); if (code) take(code, f); else { tellUser('No barcode found. Get the whole code in the picture, sharp and straight, or type its number below.'); label.replaceChildren(labelButton('', f) || ''); } } catch { tellUser('That picture could not be opened.'); }
   } });
   const number = h('input', { name: 'code', inputmode: 'numeric', autocomplete: 'off', maxlength: '64', placeholder: '6975337031234', 'aria-label': 'The number under the barcode' });
-  const label = h('div', null, labelButton('', null, false));
-  const old = native === 'android' && !shell.scan;
-  open('Scan', [old && h('p', { class: 'note' }, 'A newer version of this app scans without taking photos. Get it under Settings, This app.'), h('p', { class: 'dim' }, 'Scan the barcode on a closed box. Most from Bambu Lab and Polymaker are known. For others, such as MarsWork, the label is read, or you say once what it is.'),
-    h('div', { class: 'row wrap' }, h('button', { type: 'button', class: 'primary with', onclick: () => file.click() }, icon('cameras'), 'Photograph the barcode'), canLive() && h('button', { type: 'button', class: 'with', onclick: () => startScan() }, icon('scan'), 'Scan with the camera')), file, said, label,
+  const old = native === 'android' && !('scan' in shell), phone = !native && !canLive() && /Android/.test(navigator.userAgent);
+  const label = h('div', null, old ? '' : labelButton('', null, false));
+  open('Scan', [phone && h('p', { class: 'note' }, 'This browser may not use the camera live, because your server has no https address. The ', h('a', { href: '/app/android' }, 'Print Bench app for Android'), ' can.'), h('p', { class: 'dim' }, 'Scan the barcode on a closed box. Most from Bambu Lab and Polymaker are known. For others, such as MarsWork, the label is read, or you say once what it is.'),
+    h('div', { class: 'row wrap' }, !old && h('button', { type: 'button', class: 'primary with', onclick: () => file.click() }, icon('cameras'), 'Photograph the barcode'), canLive() && h('button', { type: 'button', class: 'with', onclick: () => startScan() }, icon('scan'), 'Scan with the camera')), file, said, label,
     field('Or the number under it', number, 'A USB or Bluetooth scanner types it here by itself.'),
     h('p', { class: 'dim small' }, canNfc() ? 'NFC stickers: tap one on a spool, then one on a printer, and Print Bench knows what is loaded. A new sticker asks what it is on.' : 'NFC stickers on spools and printers work with the Print Bench app for Android.'),
     !native && webNfc() && h('div', null, h('button', { type: 'button', onclick: act(async () => { await listen(); tellUser('Hold the phone against a sticker.'); }) }, 'Read an NFC sticker'))],

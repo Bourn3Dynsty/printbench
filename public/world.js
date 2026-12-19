@@ -1,44 +1,102 @@
-// MakerWorld inside Print Bench: look through it, read about a model, then fetch the file on their site with your own sign-in.
-import { h, api, show, dialog, select, ask, toast } from './ui.js';
+// MakerWorld inside Print Bench: categories, a wall of models, and a page for each one with its print profiles. Files are
+// fetched with your own Bambu Lab sign-in. Printables is looked through the same way; other sites open in a new tab.
+import { h, api, dialog, ask, toast } from './ui.js';
 import { app, time, grams, icon, choices } from './common.js';
-import { linkBox, printablesDialog } from './sites.js';
+import { printFromLink, printablesDialog } from './sites.js';
 import { printProfile, signInDialog } from './bambu.js';
 import { openShape } from './programs.js';
+import { files } from './library.js';
 
 const short = n => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e4 ? `${Math.round(n / 1e3)}k` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}k` : String(n));
-const state = { site: 'makerworld', q: '', order: '', page: 0, models: [], more: false, error: '', run: 0, busy: false };
-let grid, foot;
-const ORDERS = [['', 'Best match'], ['trending', 'Trending'], ['downloads', 'Most downloaded'], ['newest', 'Newest']];
+const state = { site: 'makerworld', tab: 'foryou', q: '', order: '', page: 0, models: [], later: [], interests: [], more: false, error: '', run: 0, busy: false, cats: null };
+let grid, foot, top, typing;
+const lists = () => state.site !== 'other' && (state.site === 'printables' || state.q || !['later', 'ideas'].includes(state.tab)); // whether a list of models is shown
+const forYou = () => state.site === 'makerworld' && !state.q && state.tab === 'foryou';
+const category = () => (state.tab.includes('_') || state.tab.startsWith('CRT') ? state.tab : '');
+const isLater = id => state.later.some(x => x.id === id);
+const image = (src, cls = '', alt = '') => h('img', { src, alt, class: cls, loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' });
+const face = m => (m.avatar ? image(m.avatar, 'mk-face') : h('span', { class: 'mk-face', 'aria-hidden': 'true' }, (m.by || '?').slice(0, 1).toUpperCase()));
+const count = (name, n, what) => h('span', { title: `${n} ${what}` }, icon(name), short(n), h('span', { class: 'mk-sr' }, ` ${what}`));
 
-function draw() {
-  if (!grid) return;
-  grid.replaceChildren(...state.models.map(m => h('button', { class: 'card find-card', onclick: () => (m.site === 'printables' ? printablesDialog(m) : modelDialog(m)) },
-    m.picture ? h('img', { src: m.picture, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' }) : h('div', { class: 'nopic' }),
-    h('span', { class: 'stack' }, h('b', null, m.title), h('small', { class: 'dim' }, [m.by, `${short(m.downloads)} downloads`].filter(Boolean).join(' · '))))));
-  foot.replaceChildren(...[state.error ? h('p', { class: 'note' }, state.error) : state.busy ? h('p', { class: 'dim' }, 'Looking…') : !state.models.length && h('p', { class: 'dim' }, state.site === 'printables' && !state.q ? 'Type what you are looking for in the search box to look through Printables.' : 'Nothing found. Try other words.'),
-    state.more && !state.busy && h('button', { onclick: () => load(state.page + 1) }, 'Show more')].filter(Boolean));
+/** Saves a model to print later, hides it from the list, or takes that back. */
+async function pick(m, kind) {
+  try { await api('POST', '/api/foryou/model', { id: m.id, kind, title: m.title, by: m.by, picture: m.picture }); } catch (e) { return toast(e.message); }
+  state.later = state.later.filter(x => x.id !== m.id); if (kind === 'later') state.later.unshift({ id: m.id, title: m.title, by: m.by, picture: m.picture });
+  if (kind === 'hide') state.models = state.models.filter(x => x.id !== m.id);
+  if (lists()) draw(); else if (grid?.isConnected || state.tab === 'later') app.render(true);
+  toast(kind === 'later' ? 'Saved to print later.' : kind === 'hide' ? 'You won\'t see this one again here.' : 'Taken off your list.');
+}
+async function topic(q, on) { try { await api('POST', '/api/foryou/topic', { q, on }); } catch (e) { return toast(e.message); } load(); }
+
+/** One model on the wall. The buttons lie on the picture, beside the part that opens the model. */
+function card(m, { hide = false } = {}) {
+  const site = m.site === 'printables', kept = isLater(m.id);
+  return h('article', { class: 'mk-card' }, h('button', { class: 'mk-open', onclick: () => (site ? printablesDialog(m) : modelPage(m)) },
+    h('span', { class: 'mk-pic' }, m.picture ? image(m.picture) : icon('projects'), m.picked && h('span', { class: 'mk-flag' }, 'Staff pick')),
+    h('b', { title: m.title }, m.title), h('span', { class: 'mk-by' }, face(m), h('span', { class: 'mk-clip' }, m.by || 'Unknown')),
+    m.downloads !== undefined && h('span', { class: 'mk-nums' }, count('heart', m.likes || 0, 'likes'), count('download', m.downloads, 'downloads')),
+    m.why && h('small', { class: 'why' }, m.why)),
+  !site && can() && h('button', { class: `mk-save${kept ? ' on' : ''}`, title: kept ? 'Saved to print later' : 'Print later', 'aria-label': `Print ${m.title} later`, 'aria-pressed': kept ? 'true' : 'false', onclick: () => pick(m, kept ? 'none' : 'later') }, icon('bookmark')),
+  hide && can() && h('button', { class: 'mk-hide', title: 'Not for me', 'aria-label': `Don't show ${m.title}`, onclick: () => pick(m, 'hide') }, icon('close')));
+}
+
+/** The row above the wall: what it is based on, or how it is sorted. */
+function drawTop() {
+  if (!top) return;
+  if (forYou()) {
+    if (top.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return; // not while someone is typing in it
+    const typed = h('input', { type: 'text', maxlength: '60', placeholder: 'Add something you want to print', 'aria-label': 'Something you want to print' });
+    return top.replaceChildren(h('p', { class: 'dim small' }, state.interests.length ? 'Based on what you search for, open, save and print:' : state.busy ? 'Looking at what you like…' : 'Search for models, save some, or say what you want to print. Until then you see what is trending.'),
+      h('div', { class: 'mk-topics' }, state.interests.map(x => h('span', { class: 'topic', title: x.why }, x.q, can() && h('button', { class: 'drop', 'aria-label': `Leave out ${x.q}`, onclick: () => topic(x.q, false) }, icon('close')))),
+        can() && h('form', { onsubmit: e => { e.preventDefault(); const q = typed.value.trim(); typed.blur(); if (q) topic(q, true); } }, typed, h('button', { 'aria-label': 'Add it' }, icon('plus')))));
+  }
+  const name = state.cats?.find(c => c.key === state.tab)?.name, season = state.tab.startsWith('CRT'), world = state.site === 'makerworld';
+  top.replaceChildren(h('div', { class: 'row between wrap' }, h('h2', null, state.q ? `“${state.q}”${name && !season && world ? ` in ${name}` : ''}` : !world ? 'Printables' : name || 'Trending'),
+    world && (state.q || !season) && choices('Order', [['', state.q ? 'Best match' : 'Trending'], ...(state.q ? [['trending', 'Trending']] : []), ['downloads', 'Most downloaded'], ['newest', 'Newest']], state.order, v => { state.order = v; load(); })));
+}
+const eye = 'IntersectionObserver' in window ? new IntersectionObserver(all => { if (all.some(x => x.isIntersecting) && grid?.isConnected && state.more && !state.busy && !state.error) load(state.page + 1); }, { rootMargin: '700px' }) : null;
+let drawn = 0; // how many models have a card on the wall, so more can be added without drawing all again
+function draw(add = false) {
+  if (!grid || !lists()) return;
+  drawTop();
+  const cards = list => list.map(m => card(m, { hide: forYou() }));
+  for (const x of grid.querySelectorAll('.mk-wait')) x.remove();
+  if (add && drawn) grid.append(...cards(state.models.slice(drawn))); else grid.replaceChildren(...cards(state.models));
+  drawn = state.models.length;
+  if (state.busy) grid.append(...Array.from({ length: state.page ? 4 : 12 }, () => h('div', { class: 'mk-card mk-wait', 'aria-hidden': 'true' }, h('span', { class: 'mk-pic' }), h('i'), h('i'))));
+  eye?.disconnect();
+  const more = state.more && !state.busy && h('button', { onclick: () => load(state.page + 1) }, 'Show more');
+  foot.replaceChildren(...[state.error ? h('p', { class: 'note' }, state.error) : !state.busy && !state.models.length && h('p', { class: 'dim' }, state.site === 'printables' && !state.q ? 'Type what you are looking for in the search box to look through Printables.' : 'Nothing found. Try other words.'),
+    state.busy && h('p', { class: 'mk-sr', role: 'status' }, 'Looking…'), more].filter(Boolean));
+  if (more) eye?.observe(more);
 }
 async function load(page = 0) {
   const run = ++state.run;
-  Object.assign(state, { page, busy: true, error: '', ...(page === 0 && { models: [], more: false }) }); draw();
+  Object.assign(state, { page, busy: true, error: '', ...(page === 0 && { models: [], more: false }) }); draw(page > 0);
   try {
-    const r = state.site === 'printables' ? await api('GET', `/api/printables?${new URLSearchParams({ q: state.q, page })}`) : await api('GET', `/api/makerworld?${new URLSearchParams({ q: state.q, order: state.order, page })}`);
+    const r = state.site === 'printables' ? await api('GET', `/api/printables?${new URLSearchParams({ q: state.q, page })}`) : forYou() || !lists() ? await api('GET', `/api/foryou?page=${page}`)
+      : await api('GET', `/api/makerworld?${new URLSearchParams({ q: state.q, order: state.order, page, category: category().startsWith('CRT') && state.q ? '' : category() })}`);
     if (run !== state.run) return; // something newer was asked for
     const seen = new Set(state.models.map(m => m.id));
+    if (r.later) { state.later = r.later; state.interests = r.interests; }
     state.models.push(...r.models.filter(m => !seen.has(m.id))); state.more = r.more;
   } catch (e) { if (run !== state.run) return; state.error = e.message; state.page = Math.max(0, page - 1); state.more = state.models.length > 0; }
-  state.busy = false; draw();
+  state.busy = false; draw(page > 0);
 }
-export const searchWorld = q => { if (q === state.q && (state.models.length || state.busy)) return; state.q = q; load(); };
+/** Looks for these words, from anywhere in Print Bench. */
+export function searchFor(q) {
+  if (dialog.open) dialog.close();
+  Object.assign(state, { q, order: '', site: 'makerworld', tab: 'trending' }); files.kind = 'find'; load(); app.go('files'); scrollTo(0, 0);
+}
 
 /** Claude's ideas, from the colors you have and what you searched for. */
 const idea = { data: null, picked: null, busy: false, wish: '' };
 function ideaCard(i) {
   return h('div', { class: 'panel stack idea' }, h('div', { class: 'row between' }, h('h3', null, i.title), i.colors.length > 0 && h('span', { class: 'dots' }, i.colors.map(c => h('span', { class: 'dot', color: c.hex || '#888888', title: `${c.name} (${c.material})` })))),
     h('p', { class: 'dim small' }, i.why, i.printer && ` On ${i.printer}.`),
-    i.models?.length ? h('div', { class: 'grid small world' }, i.models.map(m => h('button', { class: 'card find-card', onclick: () => modelDialog(m) }, m.picture ? h('img', { src: m.picture, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' }) : h('div', { class: 'nopic' }), h('span', { class: 'stack' }, h('b', null, m.title), h('small', { class: 'dim' }, `${short(m.downloads)} downloads`)))))
+    i.models?.length ? h('div', { class: 'mk-grid' }, i.models.map(m => card(m)))
       : h('p', { class: 'dim small' }, 'MakerWorld gave no models for this right now.'),
-    h('button', { class: 'link small', onclick: () => searchWorld(i.search) }, `More for “${i.search}”`));
+    h('button', { class: 'link small', onclick: () => searchFor(i.search) }, `More for “${i.search}”`));
 }
 function ideasPanel() {
   const ai = app.data.ai, box = h('section', { class: 'panel stack', 'aria-label': 'Ideas from Claude' });
@@ -53,8 +111,8 @@ function ideasPanel() {
       idea.busy = false; app.render(true);
     } }, idea.busy ? 'Claude is thinking…' : idea.data ? 'New ideas' : 'Suggest what to print');
     const d = idea.data;
-    box.replaceChildren(...[h('div', { class: 'row between' }, h('h2', null, 'What should I print?'), h('button', { class: 'link small', onclick: () => ask('Forget your search history?', 'Your MakerWorld searches and the models you opened are no longer used for ideas.', 'Forget it', async () => { await api('POST', '/api/ideas/forget', {}); idea.data = null; toast('Forgotten.'); app.render(true); }) }, 'Forget my searches')),
-      h('p', { class: 'dim small' }, 'Claude looks at the filament you have, what you searched for and opened on MakerWorld, and what you printed, then finds real models for each idea. Your history only leaves Print Bench when you press the button.'),
+    box.replaceChildren(...[h('div', { class: 'row between' }, h('h2', null, 'What should I print?'), h('button', { class: 'link small', onclick: () => ask('Forget your search history?', 'Your MakerWorld searches and the models you opened are no longer used for ideas or for the models picked for you. What you saved to print later stays.', 'Forget it', async () => { await api('POST', '/api/ideas/forget', {}); idea.data = null; load(); toast('Forgotten.'); app.render(true); }) }, 'Forget my searches')),
+      h('p', { class: 'dim small' }, 'Claude looks at the filament you have, what you want to print or saved for later, what you searched for and opened, and what you printed, then finds real models for each idea. Your history only leaves Print Bench when you press the button.'),
       colors.length ? chips : h('p', { class: 'dim small' }, 'Add your spools under Filament, so Claude knows your colors.'), h('div', { class: 'row' }, wish, go),
       ...(d ? [d.note && h('p', null, d.note), ...d.ideas.map(ideaCard), h('p', { class: 'dim small' }, `Ideas from ${new Date(d.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}${d.cost ? `, about $${d.cost.toFixed(2)}` : ''}.`)] : [])].filter(Boolean));
   };
@@ -63,24 +121,15 @@ function ideasPanel() {
   return box;
 }
 
-export function worldView(q) {
-  grid = h('div', { class: 'grid small world' }); foot = h('div', { class: 'stack worldfoot' });
-  if (!state.run || q !== state.q) { state.q = q; load(); } else draw();
-  return [linkBox(), !q && recentPanel(), !q && ideasPanel(), h('div', { class: 'row between' }, choices('Site', [['makerworld', 'MakerWorld'], ['printables', 'Printables']], state.site, v => { state.site = v; app.render(true); load(); }),
-    state.site === 'makerworld' && select('order', ORDERS, state.order, { 'aria-label': 'Order', class: 'bytag', onchange: e => { state.order = e.target.value; load(); } })), grid, foot];
-}
-
-/** One model's page, also for a MakerWorld link shared to Print Bench. */
-export const openModel = m => modelDialog(m);
 const can = () => ['owner', 'operator'].includes(app.me.role);
 const folderBox = h('input', { type: 'text', maxlength: '40', value: 'MakerWorld', 'aria-label': 'Folder to save in', class: 'narrow' });
 /** What the server needs to fetch one profile, find it again later and not fetch it twice. */
 const fit = (d, x) => ({ ...x, design: d.id, model: d.modelId });
 const fetchOne = (d, x) => api('POST', '/api/makerworld/get', { instance: x.id, profile: x.profileId || 0, model: d.modelId || '', design: d.id, title: d.title, profileTitle: x.title || '', folder: folderBox.value.trim() || 'MakerWorld' });
-async function saveOne(d, x, b) {
+async function saveOne(d, x, b, done) {
   b.disabled = true; b.textContent = 'Saving…';
-  try { const r = await fetchOne(d, x); d.imported[x.id] = { id: r.id, shape: !!r.shape }; recent.list = null; toast(r.already ? 'Already in Files.' : `Saved to Files, in ${folderBox.value.trim() || 'MakerWorld'}.`); b.replaceWith(h('span', { class: 'pill good' }, 'Saved')); }
-  catch (e) { b.disabled = false; b.textContent = 'Save'; if (/sign in/i.test(e.message) && app.me.admin) signInDialog(() => {}); else toast(e.message); }
+  try { const r = await fetchOne(d, x); d.imported[x.id] = { id: r.id, shape: !!r.shape }; recent.list = null; done(); toast(r.already ? 'Already in Files.' : `Saved to Files, in ${folderBox.value.trim() || 'MakerWorld'}.`); }
+  catch (e) { b.disabled = false; b.textContent = 'Save to Files'; if (/sign in/i.test(e.message) && app.me.admin) signInDialog(() => {}); else toast(e.message); }
 }
 /** Every profile, one after the other, saying how far it got. */
 function saveAll(d, list) {
@@ -106,28 +155,102 @@ function recentPanel() {
     box.replaceChildren(h('h2', null, 'Recent from MakerWorld'), h('ul', { class: 'tapes' }, list.map(x => {
       const s = x.shape ? app.data.shapes.find(y => y.id === x.id) : null;
       return h('li', { class: 'row' }, h('div', { class: 'grow' }, h('p', null, h('b', null, x.title || x.name)), h('p', { class: 'dim small' }, [x.profileTitle, new Date(x.at).toLocaleDateString([], { day: 'numeric', month: 'short' })].filter(Boolean).join(' · '))),
-        h('button', { class: 'small', onclick: () => app.go('files') }, 'Files'), s && h('button', { class: 'small', onclick: () => openShape(s) }, 'Open in slicer'),
+        h('button', { class: 'small', onclick: () => { Object.assign(files, { kind: x.shape ? 'models' : 'sliced', folder: null, q: x.name || '' }); app.render(true); } }, 'Show in Files'), s && h('button', { class: 'small', onclick: () => openShape(s) }, 'Open in slicer'),
         h('a', { class: 'button small', href: x.source, target: '_blank', rel: 'noopener noreferrer' }, 'MakerWorld'));
     })));
   };
   if (recent.list) fill(recent.list); else { box.hidden = true; if (!recent.busy) { recent.busy = true; api('GET', '/api/makerworld/recent').then(r => { recent.list = r.list; recent.busy = false; fill(r.list); }, () => { recent.busy = false; }); } }
   return box;
 }
-function modelDialog(m) {
-  const box = h('div', { class: 'stack' }, h('p', { class: 'dim' }, 'Loading…')), get = h('a', { class: 'button primary', target: '_blank', rel: 'noopener noreferrer', href: `https://makerworld.com/en/models/${m.id}` }, 'Get it on MakerWorld');
-  show(m.title, box, h('button', { onclick: () => dialog.close() }, 'Close'), get);
+/** What you saved to print later, and what you brought in. */
+function laterView() {
+  return [state.later.length ? h('div', { class: 'mk-grid' }, state.later.map(m => card(m))) : h('p', { class: 'dim' }, 'Nothing saved yet. Press the bookmark on a model to keep it here until you print it.'), recentPanel()];
+}
+/** Find models. other makes the view with the sites that open in a new tab. */
+export function worldView(other) {
+  const open = change => { Object.assign(state, { order: '' }, change); load(); app.render(true); };
+  const look = h('input', { type: 'search', 'aria-label': 'What are you looking for?', placeholder: state.site === 'printables' ? 'Search Printables' : 'Search models, or paste a link', value: state.q, autocomplete: 'off', enterkeyhint: 'search' });
+  const now = () => {
+    clearTimeout(typing); const q = look.value.trim();
+    if (/^https?:/i.test(q)) { if (can()) { look.value = ''; printFromLink(q); } return; }
+    if (q === state.q) return;
+    const was = !!lists(); state.q = q; state.order = ''; load();
+    if (state.site !== 'other' && was === !!lists()) return;
+    app.render(true); const again = document.querySelector('.mk-search input'); again?.focus(); again?.setSelectionRange(q.length, q.length);
+  };
+  look.addEventListener('input', () => { clearTimeout(typing); if (!/^https?:/i.test(look.value.trim())) typing = setTimeout(now, 600); });
+  const bar = h('div', { class: 'mk-cats', role: 'navigation', 'aria-label': 'Categories' });
+  const tabs = () => {
+    // Choosing a category while searching looks for the same words in it. The other tabs start afresh.
+    const tab = (key, ...kids) => h('button', { type: 'button', 'aria-current': state.tab === key && (!state.q || key.includes('_')) ? 'true' : undefined, onclick: () => open({ tab: key, ...(!key.includes('_') && { q: '' }) }) }, kids);
+    bar.replaceChildren(tab('foryou', 'For you'), tab('trending', 'Trending'), tab('later', icon('bookmark'), 'Saved'), ...(app.data.ai?.ready || app.me.admin ? [tab('ideas', 'Ideas')] : []), ...(state.cats || []).map(c => tab(c.key, c.name)));
+    setTimeout(() => { const on = bar.querySelector('[aria-current]'); if (on) bar.scrollLeft = on.offsetLeft - bar.clientWidth / 2 + on.offsetWidth / 2; }, 0);
+  };
+  if (state.site === 'makerworld') { tabs(); if (!state.cats) api('GET', '/api/makerworld/categories').then(r => { state.cats = r.list; tabs(); }, () => {}); }
+  grid = h('div', { class: 'mk-grid' }); foot = h('div', { class: 'stack mk-foot' }); top = h('div', { class: 'mk-top stack' }); drawn = 0;
+  const view = [h('div', { class: 'mk-bar' }, h('form', { class: 'find mk-search', role: 'search', onsubmit: e => { e.preventDefault(); now(); } }, icon('search'), look),
+    choices('Where to look', [['makerworld', 'MakerWorld'], ['printables', 'Printables'], ['other', 'Other sites']], state.site, v => open({ site: v })))];
+  if (state.site === 'other') return [...view, ...other(state.q)];
+  if (state.site === 'makerworld') view.push(bar);
+  if (!state.run) load();
+  if (!lists()) return [...view, ...(state.tab === 'later' ? laterView() : [ideasPanel()])];
+  draw();
+  return [...view, top, grid, foot];
+}
+
+/** One model's page, also for a MakerWorld link shared to Print Bench. */
+export const openModel = m => modelPage(m);
+function modelPage(m) {
+  const body = h('div', { class: 'mk-model' }, h('div', { class: 'mk-left' }, m.picture ? image(m.picture, 'mk-big') : h('div', { class: 'mk-big' })), h('div', { class: 'mk-right stack' }, h('h2', null, m.title), h('p', { class: 'dim', role: 'status' }, 'Loading…')));
+  const close = h('button', { class: 'mk-x', 'aria-label': 'Close', onclick: () => dialog.close() }, icon('close'));
+  dialog.className = 'mk-page'; dialog.replaceChildren(close, body); if (!dialog.open) dialog.showModal(); dialog.scrollTop = 0;
+  const still = () => dialog.open && body.isConnected, site = `https://makerworld.com/en/models/${m.id}`, away = { target: '_blank', rel: 'noopener noreferrer' };
   api('GET', `/api/makerworld/${m.id}`).then(d => {
-    const big = h('img', { class: 'worldpic', src: d.pictures[0] || m.picture, alt: d.title, referrerpolicy: 'no-referrer' }), names = [...new Set(app.data.printers.filter(p => app.data.models[p.model].bambu).map(p => app.data.models[p.model].name.replace('Bambu Lab ', '')))];
+    if (!still()) return;
+    const about = { id: d.id, title: d.title, by: d.by, picture: (d.pictures[0] || '').replace('w_900', 'w_400') || m.picture || '' };
+    // The pictures
+    let at = 0; const pics = d.pictures.length ? d.pictures : m.picture ? [m.picture] : [], big = pics.length ? image(pics[0], 'mk-big', d.title) : h('div', { class: 'mk-big' }), thumbs = h('div', { class: 'strip' });
+    const turn = n => {
+      at = (n + pics.length) % pics.length; big.src = pics[at]; [...thumbs.children].forEach((b, i) => b.setAttribute('aria-pressed', i === at ? 'true' : 'false'));
+      const t = thumbs.children[at]; if (t) thumbs.scrollLeft = t.offsetLeft - thumbs.offsetLeft - thumbs.clientWidth / 2 + t.offsetWidth / 2;
+    };
+    thumbs.append(...pics.map((u, i) => h('button', { 'aria-label': `Picture ${i + 1}`, 'aria-pressed': i === 0 ? 'true' : 'false', onclick: () => turn(i) }, image(u.replace('w_900', 'w_200')))));
+    const arrow = (cls, label, pic, by) => h('button', { class: `mk-turn ${cls}`, 'aria-label': label, onclick: () => turn(at + by) }, icon(pic));
+    // The print profiles, those for your printers first
+    const names = [...new Set(app.data.printers.filter(p => app.data.models[p.model].bambu).map(p => app.data.models[p.model].name.replace('Bambu Lab ', '')))];
     const mine = x => names.filter(n => x.printers.includes(n)), sent = x => m.profile > 0 && (x.profileId === m.profile || x.id === m.profile), list = [...d.profiles].sort((a, b) => sent(b) - sent(a) || mine(b).length - mine(a).length);
-    box.replaceChildren(...[big, d.pictures.length > 1 && h('div', { class: 'strip' }, d.pictures.map((u, i) => h('button', { 'aria-label': `Picture ${i + 1}`, onclick: () => { big.src = u; } }, h('img', { src: u.replace('w_900', 'w_200'), alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' })))),
-      h('p', { class: 'dim small' }, [d.by && `By ${d.by}`, `${short(d.likes)} likes`, `${short(d.downloads)} downloads`, d.license].filter(Boolean).join(' · ')),
-      d.text && h('details', { open: d.text.length < 300 }, h('summary', null, 'Description'), h('p', { class: 'small words' }, d.text)),
-      !d.account.signedIn && can() && h('p', { class: 'note' }, d.account.expired ? 'Your Bambu Lab sign-in has expired, so files can\'t be fetched. ' : 'Sign in with your Bambu Lab account to fetch files from MakerWorld. ', app.me.admin && h('button', { class: 'link', onclick: () => { dialog.close(); signInDialog(() => modelDialog(m)); } }, 'Sign in')),
-      list.length > 1 && can() && d.account.signedIn && h('div', { class: 'row between' }, h('label', { class: 'row' }, h('span', { class: 'dim small' }, 'Save to folder'), folderBox), saveAll(d, list)),
-      list.length > 0 && h('section', { class: 'stack' }, h('h3', null, 'Ready-made print settings'), h('ul', { class: 'tapes' }, list.slice(0, 8).map(x => h('li', { class: 'row' }, h('div', { class: 'grow' }, h('p', null, x.title || 'Print settings', sent(x) && h('span', { class: 'chip small' }, 'The one in the link')),
-        h('p', { class: 'dim small' }, [x.seconds && time(x.seconds), x.grams && grams(x.grams), x.plates > 1 && `${x.plates} plates`, x.ams && 'needs an AMS', mine(x).length ? `for your ${mine(x).join(' and ')}` : x.printers.length > 0 && `for ${x.printers.slice(0, 3).join(', ')}`].filter(Boolean).join(' · '))),
-        d.imported[x.id] && h('span', { class: 'pill good' }, 'In Files'),
-        x.id > 0 && can() && h('div', { class: 'row' }, d.imported[x.id]?.shape && h('button', { 'aria-label': `Open ${x.title || 'this profile'} in your slicer`, onclick: () => { const s = app.data.shapes.find(y => y.id === d.imported[x.id].id); if (s) { dialog.close(); openShape(s); } } }, 'Open in slicer'), !d.imported[x.id] && h('button', { 'aria-label': `Save ${x.title || 'this profile'} to Files`, onclick: e => saveOne(d, x, e.currentTarget) }, icon('download'), 'Save'), h('button', { 'aria-label': `Add ${x.title || 'this profile'} to the queue`, onclick: () => printProfile(fit(d, x), d.title, 'queue') }, icon('queue'), 'Queue'), h('button', { class: mine(x).length ? 'primary' : '', 'aria-label': `Print ${x.title || 'this profile'}`, onclick: () => printProfile(fit(d, x), d.title) }, icon('play'), 'Print')))))),
-      h('p', { class: 'note' }, icon('download'), 'Queue adds it to the queue, and Print prints it now. Either one slices it first when the profile has no G-code. Both use your Bambu Lab sign-in (under Settings) to fetch the profile, as Bambu Handy does. Without it, download the file on MakerWorld and choose Add files here.')].filter(Boolean));
-  }, e => box.replaceChildren(h('p', { class: 'note' }, e.message)));
+    let chosen = list[0], all = list.length <= 5; const profiles = h('div', { class: 'mk-profiles', role: 'radiogroup', 'aria-label': 'Print profiles' }), does = h('div', { class: 'mk-does' });
+    const one = x => h('button', { type: 'button', class: 'mk-profile', role: 'radio', 'aria-checked': x === chosen ? 'true' : 'false', onclick: () => { chosen = x; drawProfiles(); profiles.querySelector('[aria-checked=true]')?.focus(); } },
+      x.picture ? image(x.picture) : h('span', { class: 'mk-none' }, icon('layers')),
+      h('span', { class: 'grow' }, h('b', null, x.title || 'Print profile'),
+        h('span', { class: 'dim small' }, [x.seconds && time(x.seconds), x.grams && grams(x.grams), x.plates > 1 && `${x.plates} plates`, x.votes > 0 && `★ ${x.stars.toFixed(1)} (${short(x.votes)})`].filter(Boolean).join(' · ')),
+        h('span', { class: 'mk-tags' }, sent(x) && h('span', { class: 'pill' }, 'The one in the link'), mine(x).length ? h('span', { class: 'pill good' }, `Fits your ${mine(x).join(', ').replace(/, ([^,]*)$/, ' and $1')}`) : x.printers.length > 0 && h('span', { class: 'pill' }, `For ${x.printers.slice(0, 2).join(', ')}`),
+          x.ams && h('span', { class: 'pill' }, 'Needs an AMS'), d.imported[x.id] && h('span', { class: 'pill good' }, 'In Files'),
+          x.filaments.some(f => f.color) && h('span', { class: 'dots' }, x.filaments.filter(f => f.color).slice(0, 8).map(f => h('span', { class: 'dot', color: f.color, title: f.type }))))));
+    const drawProfiles = () => {
+      profiles.replaceChildren(...(all ? list : list.slice(0, 5)).map(one)); if (!all) profiles.append(h('button', { class: 'link small', onclick: () => { all = true; drawProfiles(); } }, `Show all ${list.length}`));
+      const x = chosen, may = x?.id > 0 && can(), had = x && d.imported[x.id], shape = had?.shape && app.data.shapes.find(y => y.id === had.id);
+      does.replaceChildren(...[may && h('button', { class: 'primary mk-main with', onclick: () => printProfile(fit(d, x), d.title) }, icon('play'), 'Print'), may && h('button', { class: 'with', onclick: () => printProfile(fit(d, x), d.title, 'queue') }, icon('queue'), 'Queue'),
+        shape ? h('button', { class: 'with', onclick: () => { dialog.close(); openShape(shape); } }, icon('layers'), 'Open in slicer') : may && !had && h('button', { class: 'with', onclick: e => saveOne(d, x, e.currentTarget, drawProfiles) }, icon('download'), 'Save to Files')].filter(Boolean));
+    };
+    drawProfiles();
+    const keep = h('button', { class: 'with', onclick: () => pick(about, isLater(d.id) ? 'none' : 'later').then(saved) }), saved = () => { keep.replaceChildren(icon('bookmark'), isLater(d.id) ? 'Saved for later' : 'Print later'); keep.setAttribute('aria-pressed', isLater(d.id) ? 'true' : 'false'); }; saved();
+    const alike = h('section', { class: 'mk-alike stack', hidden: true });
+    body.replaceChildren(
+      h('div', { class: 'mk-left stack' }, h('div', { class: 'mk-stage' }, big, pics.length > 1 && arrow('', 'Previous picture', 'left', -1), pics.length > 1 && arrow('next', 'Next picture', 'right', 1)), pics.length > 1 && thumbs),
+      h('div', { class: 'mk-right stack' }, h('div', null, d.picked && h('span', { class: 'pill good' }, 'Staff pick'), h('h2', null, d.title)),
+        h('div', { class: 'mk-maker' }, face(d), h('span', null, h('b', null, d.by || 'Unknown'), d.fans > 0 && h('small', { class: 'dim' }, `${short(d.fans)} followers`))),
+        h('p', { class: 'mk-nums' }, count('heart', d.likes, 'likes'), count('bookmark', d.saves, 'saves'), count('download', d.downloads, 'downloads'), count('printers', d.prints, 'prints')),
+        !d.account.signedIn && can() && h('p', { class: 'note' }, d.account.expired ? 'Your Bambu Lab sign-in has expired, so files can\'t be fetched. ' : 'Sign in with your Bambu Lab account to fetch files from MakerWorld. ', app.me.admin && h('button', { class: 'link', onclick: () => { dialog.close(); signInDialog(() => modelPage(m)); } }, 'Sign in')),
+        does, h('div', { class: 'mk-does' }, can() && keep, h('a', { class: 'button', href: site, ...away }, 'Open on MakerWorld')),
+        list.length > 0 && h('h3', null, `Print profiles (${list.length})`), profiles,
+        list.length > 0 && can() && d.account.signedIn && h('div', { class: 'row between wrap' }, h('label', { class: 'row' }, h('span', { class: 'dim small' }, 'Save to folder'), folderBox), list.length > 1 && saveAll(d, list))),
+      h('div', { class: 'mk-below stack' }, d.text && h('section', { class: 'stack' }, h('h3', null, 'Description'), h('p', { class: 'words' }, d.text)),
+        d.tags.length > 0 && h('div', { class: 'mk-topics' }, d.tags.map(t => h('button', { class: 'topic', onclick: () => searchFor(t) }, t))), d.license && h('p', { class: 'dim small' }, `License: ${d.license}. Check it before you sell prints of it.`), alike));
+    const like = d.tags.find(t => t.includes(' ')) || d.tags.slice(0, 2).join(' ') || d.title;
+    api('GET', `/api/makerworld?${new URLSearchParams({ q: like, quiet: 1 })}`).then(r => {
+      const some = r.models.filter(x => x.id !== d.id).slice(0, 10); if (!some.length || !still()) return;
+      alike.hidden = false; alike.replaceChildren(h('h3', null, 'More like this'), h('div', { class: 'mk-grid' }, some.map(x => card(x))));
+    }, () => {});
+  }, e => { if (still()) body.querySelector('[role=status]').replaceWith(h('p', { class: 'note' }, e.message), h('a', { class: 'button', href: site, ...away }, 'Open it on MakerWorld')); });
 }

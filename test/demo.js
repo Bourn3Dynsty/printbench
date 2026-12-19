@@ -114,6 +114,8 @@ m.addHunt({ text: 'PLA Matte Charcoal Black', most: 18 }); m.addHunt({ text: 'PE
 for (const f of m.fileList().slice(0, 4)) m.offerFile(f.id, true);
 const pal = m.addFriend({ name: 'Jordan' }), palRow = m.db.get('SELECT * FROM friends WHERE id = ?', pal.id);
 m.friendAsk(palRow, { fileId: m.fileList().find(f => f.offer).id, copies: 2, color: 'Teal', note: 'For the shelf' });
+for (const s of ['self watering planter', 'cable clip']) m.noteSearch('', 'search', s);
+m.noteSearch('', 'model', 'Articulated Crystal Dragon');
 m.friendAsk(palRow, { link: 'https://makerworld.com/en/models/12345', text: 'Headphone hook' });
 process.env.DEMO_FRIEND = pal.link;
 m.saveSpool({ name: 'Matte black PLA', material: 'PLA', color: '#222222', total: 1000, remaining: 1000 });
