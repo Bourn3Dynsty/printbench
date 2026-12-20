@@ -4,7 +4,7 @@ import { app, icon, iconButton } from './common.js';
 
 const placesOf = r => (r.then === 'any' ? 'then in the queue for any printer that fits' : r.then === 'files' ? 'then under Files' : `then in the queue of ${app.data.printers.find(p => p.id === r.printerId)?.name || 'a printer that is gone'}`);
 const plain = n => String(n).split(' @')[0];
-export const recipeLine = r => [plain(/^own:/.test(r.set.quality) ? 'your own quality' : r.set.quality), `${r.set.infill}% infill`, `${r.set.walls} walls`, r.set.support !== 'none' && 'supports', r.prints > 1 && `${r.prints} prints`, placesOf(r)].filter(Boolean).join(', ');
+export const recipeLine = r => [...(r.set.quality === 'model' ? ['as each model was made'] : [plain(/^own:/.test(r.set.quality) ? 'your own quality' : r.set.quality), `${r.set.infill}% infill`, `${r.set.walls} walls`, r.set.support !== 'none' && 'supports']), r.prints > 1 && `${r.prints} prints`, placesOf(r)].filter(Boolean).join(', ');
 
 /** Keeps what is chosen in the slicing window. choices: what the slicing would be started with. */
 export function saveRecipe(choices, back) {
