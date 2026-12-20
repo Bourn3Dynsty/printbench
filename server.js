@@ -41,10 +41,13 @@ const COOKIE = '__Host-print-bench', PLAIN = 'print-bench';
 
 const upTo = (most, size = 0) => new Transform({ transform(c, _e, cb) { size += c.length; cb(size > most ? new UserError(most < 1e9 ? 'That file is too large.' : 'That file is over 2 GB.', { status: 413 }) : null, c); } });
 // The apps for Windows and Android. apps/ready is filled by "npm run apps".
-const APPS = { windows: { file: 'Print-Bench.exe', type: 'application/vnd.microsoft.portable-executable' }, android: { file: 'Print-Bench.apk', type: 'application/vnd.android.package-archive' } };
+const APPS = { windows: { file: 'Print-Bench.exe', type: 'application/vnd.microsoft.portable-executable' }, android: { file: 'Print-Bench.apk', type: 'application/vnd.android.package-archive' },
+  // Not as Firefox's own type: Firefox refuses to install straight from a plain http address, but takes a downloaded file.
+  firefox: { file: 'Print-Bench-cart.xpi', type: 'application/octet-stream' } };
 const appsHere = () => {
   let made = {}; try { made = JSON.parse(fs.readFileSync(path.join(ROOT, 'apps', 'ready', 'versions.json'), 'utf8')); } catch { /* came without them */ }
-  return Object.fromEntries(Object.entries(APPS).filter(([k, a]) => made[k] && fs.existsSync(path.join(ROOT, 'apps', 'ready', a.file))).map(([k, a]) => [k, { version: String(made[k]), size: fs.statSync(path.join(ROOT, 'apps', 'ready', a.file)).size, link: `/app/${k}` }]));
+  return Object.fromEntries(Object.entries(APPS).filter(([k, a]) => made[k] && fs.existsSync(path.join(ROOT, 'apps', 'ready', a.file))).map(([k, a]) => [k, { version: String(made[k]), size: fs.statSync(path.join(ROOT, 'apps', 'ready', a.file)).size, link: `/app/${k}`,
+    ...(k === 'firefox' && { signed: fs.readFileSync(path.join(ROOT, 'apps', 'ready', a.file)).includes('META-INF/mozilla.rsa') }) }]));
 };
 const deviceName = ua => {
   if (/PrintBenchApp\//.test(ua || '')) return /Android/.test(ua) ? 'Android, Print Bench app' : 'Windows, Print Bench app';

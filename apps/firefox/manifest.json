@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Print Bench cart for Bambu Lab's store",
+  "version": "1.0.0",
+  "description": "Adds the shopping list you send from your own Print Bench to your cart at Bambu Lab's store. It never reads your sign-in and never checks out.",
+  "homepage_url": "https://github.com/Bourn3Dynsty/printbench",
+  "icons": { "48": "icon-48.png", "96": "icon-96.png" },
+  "permissions": ["scripting", "storage"],
+  "host_permissions": ["https://*.store.bambulab.com/*"],
+  "background": { "scripts": ["background.js"] },
+  "content_scripts": [{ "matches": ["https://*.store.bambulab.com/*"], "js": ["ask.js"], "run_at": "document_end" }],
+  "browser_specific_settings": {
+    "gecko": { "id": "bambu-cart@printbench.local", "strict_min_version": "140.0", "data_collection_permissions": { "required": ["none"] } }
+  }
+}

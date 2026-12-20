@@ -34,6 +34,7 @@ test('the apps can be downloaded without signing in, and only they', { timeout: 
       const h = await fetch(at + list[kind].link, { method: 'HEAD' }); assert.equal(h.status, 200); assert.equal(+h.headers.get('content-length'), list[kind].size);
     }
   }
+  const fox = await fetch(web + list.firefox.link); assert.equal(fox.status, 200); assert.equal(Buffer.from(await fox.arrayBuffer()).subarray(0, 2).toString(), 'PK'); assert.match(fox.headers.get('content-disposition'), /Print-Bench-cart\.xpi/); assert.equal(typeof list.firefox.signed, 'boolean');
   for (const p of ['/app/', '/app/versions.json', '/app/..%2f..%2fpackage.json', '/app/windows/x']) assert.notEqual((await fetch(base + p)).status, 200, p);
   assert.equal((await fetch(`${web}/api/apps`)).status, 401); assert.equal((await fetch(`${base}/api/queue`, { method: 'HEAD' })).status, 403, 'other requests still need the header');
 });

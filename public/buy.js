@@ -73,26 +73,53 @@ function basket(shop, cart, rows) {
       cart ? h('button', { class: 'primary', onclick: () => fillCart(ids) }, `Open cart at ${shop}`) : rows.some(w => BAMBU.test(w.link)) && h('button', { class: 'primary', onclick: () => orderDialog(ids) }, 'Send to the Bambu Lab cart')));
 }
 const BAMBU = /^https:\/\/[a-z]{2,6}\.store\.bambulab\.com\//;
-/** This browser has the bookmark button already. Only kept here, because each browser has its own bookmarks. */
-const HAS = 'bambu-cart-button', hasButton = () => { try { return localStorage.getItem(HAS) === '1'; } catch { return false; } }, setButton = on => { try { if (on) localStorage.setItem(HAS, '1'); else localStorage.removeItem(HAS); } catch { /* asked again next time */ } };
+/** How this browser fills the cart: '1' the bookmark, 'addon' the Firefox add-on, '' not set up. Only kept here, because each browser has its own. */
+const HAS = 'bambu-cart-button', howFilled = () => { try { return localStorage.getItem(HAS) || ''; } catch { return ''; } }, setFilled = v => { try { if (v) localStorage.setItem(HAS, v); else localStorage.removeItem(HAS); } catch { /* asked again next time */ } };
+/** Tells the add-on that a list comes from here, so it asks only the first time. Any website could link to the cart with a list. */
+function fromHere() {
+  const KEY = 'bambu-cart-from'; let k = '';
+  try { k = localStorage.getItem(KEY) || ''; } catch { return ''; }
+  if (!/^[0-9a-f]{32}$/.test(k)) { k = Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2, '0')).join(''); try { localStorage.setItem(KEY, k); } catch { return ''; } }
+  return `,from~${k}`;
+}
 async function copyButton() {
   const text = bookmark(); let ok = true;
   try { await navigator.clipboard.writeText(text); } catch { const t = h('textarea', { style: 'position:fixed;opacity:0' }, text); dialog.append(t); t.select(); ok = document.execCommand('copy'); t.remove(); } // without https
   toast(ok ? 'Copied. Paste it as the address of a bookmark.' : 'This browser did not let it be copied. Drag the button instead.');
 }
-/** Bambu Lab's cart only takes things from its own pages, so a bookmark button adds the list there, in the browser where you are signed in. */
+/** Bambu Lab's cart only takes things from its own pages, so a bookmark button or the Firefox add-on adds the list there, in the browser where you are signed in. */
 function bambuSteps(g, sent) {
-  const box = h('div', { class: 'stack' }), touch = matchMedia('(pointer: coarse)').matches;
-  const send = h('button', { class: 'primary', onclick: () => { openSite(g.url); sent(); send.textContent = 'Opened. Open it again'; send.classList.remove('primary'); } }, 'Send to the Bambu Lab cart');
-  const draw = () => {
-    if (hasButton()) return box.replaceChildren(h('p', { class: 'dim small' }, touch ? "Bambu Lab's cart opens. There, tap the address bar, type Fill Bambu cart and tap your bookmark. It adds all of this and says what is sold out." : "Bambu Lab's cart opens. There, press your Fill Bambu cart bookmark. It adds all of this and says what is sold out."),
-      send, h('button', { class: 'link small', onclick: () => { setButton(false); draw(); } }, 'Set up the bookmark again'));
+  const box = h('div', { class: 'stack' }), touch = matchMedia('(pointer: coarse)').matches, fox = !native && !touch && /Firefox\//.test(navigator.userAgent);
+  let addon = fox;
+  const send = h('button', { class: 'primary', onclick: () => { openSite(howFilled() === 'addon' ? g.url + fromHere() : g.url); sent(); send.textContent = 'Opened. Open it again'; send.classList.remove('primary'); } }, 'Send to the Bambu Lab cart');
+  const link = (text, fn) => h('button', { class: 'link small', onclick: fn }, text), ready = how => h('button', { class: how === '1' && touch ? '' : 'primary', onclick: () => { setFilled(how); draw(); } }, 'It is there');
+  const why = what => h('p', { class: 'small' }, h('b', null, 'Set up once. '), `Bambu Lab's cart only takes things from its own pages, so ${what} adds your list there. It never sees your sign-in and never checks out.`);
+  const bookmarkSteps = () => {
     const tag = h('a', { class: 'button bmark', href: bookmark(), draggable: 'true', onclick: e => { e.preventDefault(); toast('Drag it to your bookmarks bar.'); } }, 'Fill Bambu cart');
-    box.replaceChildren(h('p', { class: 'small' }, h('b', null, 'Set up once. '), "Bambu Lab's cart only takes things from its own pages, so a bookmark button adds your list there. It never sees your sign-in and never checks out."),
+    return [why('a bookmark button'),
       touch ? h('ol', { class: 'small steps' }, h('li', null, 'Press Copy it.'), h('li', null, 'In this browser, bookmark any page. Edit that bookmark: name it Fill Bambu cart, and paste what you copied as its address.')) :
         h('ol', { class: 'small steps' }, h('li', null, 'Show your bookmarks bar (Ctrl+Shift+B, on a Mac ⌘+Shift+B).'), h('li', null, 'Drag this onto it: ', tag)),
-      h('div', { class: 'row wrap' }, touch && h('button', { class: 'primary', onclick: copyButton }, 'Copy it'), h('button', { class: touch ? '' : 'primary', onclick: () => { setButton(true); draw(); } }, 'It is there'), !touch && h('button', { onclick: copyButton }, 'Copy it')),
-      native && h('p', { class: 'dim small' }, "The shop opens in your browser, not in this app, so the bookmark belongs there. Opening Print Bench in that browser once is the easiest way to set it up."));
+      h('div', { class: 'row wrap' }, touch && h('button', { class: 'primary', onclick: copyButton }, 'Copy it'), ready('1'), !touch && h('button', { onclick: copyButton }, 'Copy it')),
+      native && h('p', { class: 'dim small' }, "The shop opens in your browser, not in this app, so the bookmark belongs there. Opening Print Bench in that browser once is the easiest way to set it up."),
+      fox && link('Use the Firefox add-on instead', () => { addon = true; draw(); })];
+  };
+  const addonSteps = x => {
+    const site = (href, text) => h('a', { href, target: '_blank', rel: 'noopener noreferrer' }, text), get = h('a', { href: x.link, download: '' }, 'Download the add-on');
+    return [why('a small Firefox add-on'),
+      h('ol', { class: 'small steps' }, h('li', null, get),
+        !x.signed && h('li', null, h('span', null, 'Firefox only keeps add-ons signed by Mozilla, which is free. At ', site('https://addons.mozilla.org/developers/addon/submit/upload-unlisted', 'addons.mozilla.org'), ', sign in and upload the file for distribution on your own. Then download the signed file it gives you.')),
+        h('li', null, `Type about:addons in the address bar. Press the gear, choose Install Add-on From File, and pick the ${x.signed ? '' : 'signed '}file.`)),
+      h('div', { class: 'row wrap' }, ready('addon')),
+      link('Use a bookmark button instead', () => { addon = false; draw(); })];
+  };
+  let seen = 0;
+  const draw = async () => {
+    const how = howFilled(), n = ++seen;
+    if (how) return box.replaceChildren(h('p', { class: 'dim small' }, how === 'addon' ? "Bambu Lab's cart opens and the add-on puts all of this in, then says what is sold out. The first time it asks if the list is yours." : touch ? "Bambu Lab's cart opens. There, tap the address bar, type Fill Bambu cart and tap your bookmark. It adds all of this and says what is sold out." : "Bambu Lab's cart opens. There, press your Fill Bambu cart bookmark. It adds all of this and says what is sold out."),
+      send, link(how === 'addon' ? 'Set up the add-on again, or use a bookmark' : fox ? 'Set up the bookmark again, or use the Firefox add-on' : 'Set up the bookmark again', () => { setFilled(''); draw(); }));
+    let x = null;
+    if (addon) try { x = (await api('GET', '/api/apps')).firefox; } catch { /* the bookmark still works */ }
+    if (n === seen) box.replaceChildren(...(x ? addonSteps(x) : bookmarkSteps()).filter(Boolean));
   };
   draw();
   return box;

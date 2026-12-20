@@ -1,6 +1,6 @@
 {
   "name": "print-bench",
-  "version": "0.58.0",
+  "version": "0.59.0",
   "private": true,
   "description": "Local print manager for Snapmaker U1 and Bambu Lab X1C, H2C and H3C",
   "type": "module",

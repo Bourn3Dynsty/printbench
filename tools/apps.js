@@ -1,5 +1,5 @@
-// Builds the apps for Windows and Android into apps/ready, where the server hands them out.
-// Run with: npm run apps -- windows   or   npm run apps -- android   or both at once without a name.
+// Builds the apps for Windows and Android, and the Firefox add-on, into apps/ready, where the server hands them out.
+// Run with: npm run apps -- windows   npm run apps -- android   or   npm run apps -- firefox   or all at once without a name.
 //
 // Windows needs only Windows itself and Microsoft's WebView2 package, unpacked:  WEBVIEW2=<folder>
 //   (https://www.nuget.org/packages/Microsoft.Web.WebView2, a .nupkg is a zip)
@@ -7,12 +7,17 @@
 //   ANDROID_JAR=<...>/android-35/android.jar   ANDROID_TOOLS=<the build-tools folder>
 // and the key that signs the app:  ANDROID_KEY=<file>  ANDROID_KEY_PASS=<file with its password>
 //   Phones only take an update that is signed with the same key, so keep it safe, and never put it in git.
+// Firefox needs nothing. Firefox only keeps an add-on that Mozilla has signed: upload the file at addons.mozilla.org (Submit a New Add-on,
+//   On your own) and put the signed one back at apps/ready/Print-Bench-cart.xpi. Mozilla takes each version once, so raise the number in
+//   apps/firefox/manifest.json after a change. A signed file of the same version is left alone here.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { raster, png, L } from './logo.js';
+import { fill } from '../public/bambucart.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), APPS = path.join(ROOT, 'apps'), READY = path.join(APPS, 'ready');
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version, tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'print-bench-apps-')), at = n => path.join(tmp, n);
@@ -71,12 +76,32 @@ function android() {
   console.log(tool('apksigner', ['verify', '--verbose', at('Print-Bench.apk')]).split('\n').filter(l => /^Verif/.test(l)).join('\n'));
   done('android', 'Print-Bench.apk');
 }
-function done(kind, file) {
+/** A plain zip, the same bytes every time. */
+function zip(files) {
+  const body = [], list = []; let from = 0;
+  for (const [name, data] of files) {
+    const n = Buffer.from(name), packed = zlib.deflateRawSync(data, { level: 9 }), h = Buffer.alloc(26);
+    h.writeUInt16LE(20, 0); h.writeUInt16LE(8, 4); h.writeUInt16LE(0x5c21, 8); h.writeUInt32LE(zlib.crc32(data), 10); h.writeUInt32LE(packed.length, 14); h.writeUInt32LE(data.length, 18); h.writeUInt16LE(n.length, 22);
+    const tail = Buffer.alloc(14); tail.writeUInt32LE(from, 10);
+    body.push(Buffer.from('PK\x03\x04'), h, n, packed); list.push(Buffer.from('PK\x01\x02\x14\x00', 'latin1'), h, tail, n);
+    from += 4 + h.length + n.length + packed.length;
+  }
+  const dir = Buffer.concat(list), end = Buffer.alloc(22); end.write('PK\x05\x06', 'latin1'); end.writeUInt16LE(files.length, 8); end.writeUInt16LE(files.length, 10); end.writeUInt32LE(dir.length, 12); end.writeUInt32LE(from, 16);
+  return Buffer.concat([...body, dir, end]);
+}
+function firefox() {
+  const src = path.join(APPS, 'firefox'), file = 'Print-Bench-cart.xpi', now = path.join(READY, file), text = f => fs.readFileSync(path.join(src, f), 'utf8').replace(/\r\n/g, '\n'), { version } = JSON.parse(text('manifest.json'));
+  let made = {}; try { made = JSON.parse(fs.readFileSync(path.join(READY, 'versions.json'), 'utf8')); } catch { /* the first one */ }
+  if (made.firefox === version && fs.existsSync(now) && fs.readFileSync(now).includes('META-INF/mozilla.rsa')) return console.log(`${file} ${version} is signed by Mozilla and stays as it is`);
+  fs.writeFileSync(at(file), zip([...['manifest.json', 'background.js', 'ask.js'].map(f => [f, Buffer.from(text(f))]), ['fill.js', Buffer.from(`(${fill})();\n`.replace(/\r\n/g, '\n'))], ...[48, 96].map(s => [`icon-${s}.png`, png(s, rounded(s))])]));
+  done('firefox', file, version);
+}
+function done(kind, file, version = VERSION) {
   fs.mkdirSync(READY, { recursive: true }); fs.copyFileSync(at(file), path.join(READY, file));
   const list = path.join(READY, 'versions.json'); let v = {}; try { v = JSON.parse(fs.readFileSync(list, 'utf8')); } catch { /* the first one */ }
-  fs.writeFileSync(list, `${JSON.stringify({ ...v, [kind]: VERSION }, null, 2)}\n`);
-  console.log(`${file} ${VERSION}, ${(fs.statSync(at(file)).size / 1e6).toFixed(2)} MB`);
+  fs.writeFileSync(list, `${JSON.stringify({ ...v, [kind]: version }, null, 2)}\n`);
+  console.log(`${file} ${version}, ${(fs.statSync(at(file)).size / 1e6).toFixed(2)} MB`);
 }
 
 const which = process.argv.slice(2);
-try { for (const [n, f] of Object.entries({ windows, android })) if (!which.length || which.includes(n)) f(); } catch (e) { console.error([e.message, e.stdout, e.stderr].filter(Boolean).join('\n')); process.exitCode = 1; } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+try { for (const [n, f] of Object.entries({ windows, android, firefox })) if (!which.length || which.includes(n)) f(); } catch (e) { console.error([e.message, e.stdout, e.stderr].filter(Boolean).join('\n')); process.exitCode = 1; } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
