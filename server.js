@@ -373,7 +373,8 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
       const png = Buffer.from(String(b.picture || ''), 'base64');
       return json(res, 200, await manager.saveDesign(b, png.length > 100 && png.subarray(1, 4).toString() === 'PNG' ? png : null));
     }
-    if (at('GET', '/api/boxes')) return json(res, 200, manager.boxOf(url.searchParams.get('code')));
+    if (at('GET', '/api/boxes')) return json(res, 200, await manager.findBox(url.searchParams.get('code')));
+    if (at('GET', '/api/boxes/articles')) return json(res, 200, manager.articles());
     if (at('POST', '/api/boxes/read')) return json(res, 200, await manager.readBox(await body(req, 5e6)));
     if (is('POST', 'tests', 'photo')) return json(res, 200, await manager.readTest(id, await body(req, 5e6)));
     if (is('DELETE', 'tests')) { manager.dropTest(id); return ok(); }

@@ -106,7 +106,7 @@ const another = s => open(`Add another ${s.name}`, [field('How many', h('input',
   d => api('POST', '/api/spools', { ...s, remaining: s.total, printerId: null, slot: null, note: '', place: d.get('place'), count: +d.get('count') }));
 
 function groupCard(list) {
-  const s = list[0], sum = left(list), full = list.reduce((a, x) => a + x.total, 0), u = usedOf(s), days = u && Math.min(30, Math.max(3, (Date.now() - u.since) / 864e5)), lasts = u?.grams > 0 && Math.round(sum / (u.grams / days)), inP = new Set(list.filter(x => x.printer_id).map(x => x.printer_id)).size, spots = new Set(list.filter(x => !x.printer_id).map(x => x.place || '')).size;
+  const s = list[0], sum = left(list), full = list.reduce((a, x) => a + x.total, 0), u = usedOf(s), days = u && Math.min(30, Math.max(7, (Date.now() - u.since) / 864e5)), lasts = u?.grams > 0 && Math.round(sum / (u.grams / days)), inP = new Set(list.filter(x => x.printer_id).map(x => x.printer_id)).size, spots = new Set(list.filter(x => !x.printer_id).map(x => x.place || '')).size;
   const priced = list.filter(x => x.price > 0 && x.total > 0), kg = priced.length && priced.reduce((a, x) => a + x.price / x.total * 1000, 0) / priced.length;
   const line = [kg > 0 && `${money(app.data.prefs, kg)}/kg`, u?.grams > 0 && `${grams(u.grams)} in 30 days${u.cost > 0 ? ` (${money(app.data.prefs, u.cost)})` : ''}`, lasts > 0 && `lasts about ${n(lasts, 'day')}`, inP > 0 && `in ${n(inP, 'printer')}`, spots > 0 && (spots > 1 ? `in ${spots} places` : list.find(x => !x.printer_id)?.place || 'on the shelf')].filter(Boolean).join(' · ');
   return h('article', { class: 'card spool', 'aria-label': s.name }, h('section', { class: 'stack' },

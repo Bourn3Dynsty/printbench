@@ -154,7 +154,7 @@ function codesDialog() {
 // ---- the scan dialog
 const saved = () => app.data.codes.filter(c => c.what === 'filament').map(c => c.code).slice(0, 300), boxy = c => onBox(c, saved());
 const canLive = () => (native === 'android' ? !!shell.scan : canWatch());
-let heard = null; // what the scanner of the Android app found goes here
+let articles = null, heard = null; // what the scanner of the Android app found goes here
 if (native === 'android') addEventListener('native-scanned', e => { const f = heard; heard = null; f?.(e.detail); });
 /** Apps before 0.50 have no scanner, and the first ones open the phone's files when a page asks for a photo. */
 function oldApp() {
@@ -175,7 +175,8 @@ export function startScan() {
     else if (x.label) read.onLabel(new Blob([Uint8Array.from(atob(x.label), c => c.charCodeAt(0))], { type: 'image/jpeg' }));
     else if (x.type) read.onType(); else if (x.error) read.onFail(String(x.error));
   };
-  tell({ do: 'scan', label, also: saved() });
+  // The scanner in the app knows only the numbers it is told, so it gets Polymaker's as well.
+  (articles ? Promise.resolve(articles) : api('GET', '/api/boxes/articles').catch(() => [])).then(a => { if (a.length) articles = a; tell({ do: 'scan', label, also: [...saved(), ...a] }); });
 }
 export function scanDialog(problem = '') {
   const said = h('p', { class: 'note', role: 'status', hidden: !problem }, problem), tellUser = t => { said.textContent = t; said.hidden = !t; };
@@ -184,12 +185,12 @@ export function scanDialog(problem = '') {
     tellUser('Reading the photo…');
     try { const pic = await createImageBitmap(f), code = readImage(pic, pic.width, pic.height, undefined, boxy) || await detect(pic); pic.close(); if (code) take(code, f); else { tellUser('No barcode found. Get the whole code in the picture, sharp and straight, or type its number below.'); label.replaceChildren(labelButton('', f) || ''); } } catch { tellUser('That picture could not be opened.'); }
   } });
-  const number = h('input', { name: 'code', inputmode: 'numeric', autocomplete: 'off', maxlength: '64', placeholder: '6975337031234', 'aria-label': 'The number under the barcode' });
+  const number = h('input', { name: 'code', autocomplete: 'off', maxlength: '64', placeholder: '6975337031234', autocapitalize: 'characters', 'aria-label': 'The number under the barcode' });
   const old = native === 'android' && !('scan' in shell), phone = !native && !canLive() && /Android/.test(navigator.userAgent);
   const label = h('div', null, old ? '' : labelButton('', null, false));
   open('Scan', [phone && h('p', { class: 'note' }, 'This browser may not use the camera live, because your server has no https address. The ', h('a', { href: '/app/android' }, 'Print Bench app for Android'), ' can.'), h('p', { class: 'dim' }, 'Scan the barcode on a closed box. Most from Bambu Lab and Polymaker are known. For others, such as MarsWork, the label is read, or you say once what it is.'),
     h('div', { class: 'row wrap' }, !old && h('button', { type: 'button', class: 'primary with', onclick: () => file.click() }, icon('cameras'), 'Photograph the barcode'), canLive() && h('button', { type: 'button', class: 'with', onclick: () => startScan() }, icon('scan'), 'Scan with the camera')), file, said, label,
-    field('Or the number under it', number, 'A USB or Bluetooth scanner types it here by itself.'),
+    field('Or the number under it', number, 'For Polymaker, the article number works too, such as PA02054. A USB or Bluetooth scanner types it here by itself.'),
     h('p', { class: 'dim small' }, canNfc() ? 'NFC stickers: tap one on a spool, then one on a printer, and Print Bench knows what is loaded. A new sticker asks what it is on.' : 'NFC stickers on spools and printers work with the Print Bench app for Android.'),
     !native && webNfc() && h('div', null, h('button', { type: 'button', onclick: act(async () => { await listen(); tellUser('Hold the phone against a sticker.'); }) }, 'Read an NFC sticker'))],
   'Look it up', () => { const c = number.value; if (clean(c).length < 4) throw new Error('Type the number under the barcode.'); setTimeout(() => take(c), 0); },

@@ -8,7 +8,7 @@ function sums(rows) {
     prints: rows.length, done, failed, cancelled: n('cancelled'), unknown: n('unknown'),
     // Stopping a print yourself, or losing track of it, says nothing about how well the printer works.
     rate: done + failed ? Math.round(done / (done + failed) * 100) : null,
-    seconds: rows.reduce((a, r) => a + r.d, 0), grams: rows.reduce((a, r) => a + (r.g || 0), 0), noGrams: rows.filter(r => r.g === null).length, cost: rows.reduce((a, r) => a + (r.c || 0), 0), wh: rows.reduce((a, r) => a + (r.e || 0), 0), measured: rows.filter(r => r.e > 0).length,
+    seconds: rows.reduce((a, r) => a + r.d, 0), grams: rows.reduce((a, r) => a + (r.g || 0), 0), noGrams: rows.filter(r => r.g === null).length, cost: rows.reduce((a, r) => a + (r.c || 0), 0), costed: rows.filter(r => r.c > 0).length, wh: rows.reduce((a, r) => a + (r.e || 0), 0), measured: rows.filter(r => r.e > 0).length,
   };
 }
 

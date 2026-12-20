@@ -46,7 +46,7 @@ test('the live scanner passes over batch numbers', () => {
 });
 test('the list that comes along is sound, and knows boxes nobody scanned', async () => {
   const rows = JSON.parse(fs.readFileSync(new URL('../lib/boxes.json', import.meta.url), 'utf8')); assert.ok(rows.length > 900);
-  for (const [code, brand, name, material, hex, total] of rows) assert.ok(/^(\d{7}|\d{13})$/.test(code) && (code.length === 7 || code.startsWith('09') || checks(code)) && ['Bambu Lab', 'Polymaker', 'MarsWork'].includes(brand) && name && material && /^([0-9A-F]{6})?$/.test(hex) && total > 0, `${code} ${name}`);
+  for (const [code, brand, name, material, hex, total] of rows) assert.ok(/^(\d{7}|\d{13}|[CFP][A-Z]\d{5}(\d{2})?)$/.test(code) && (/^([A-Z]|\d{7}$)/.test(code) || code.startsWith('09') || checks(code)) && ['Bambu Lab', 'Polymaker', 'MarsWork'].includes(brand) && name && material && /^([0-9A-F]{6})?$/.test(hex) && total > 0, `${code} ${name}`);
   const of = async c => (await call('GET', `/api/boxes?code=${encodeURIComponent(c)}`)).body;
   let r = await of('6975337030041'); assert.deepEqual([r.list.length, r.list[0].name, r.list[0].material, r.list[0].total], [1, 'Bambu Lab PLA Matte Ivory White', 'PLA', 1000]);
   r = await of('6938936710158'); assert.equal(r.list[0].name, 'Polymaker PolyLite ABS Black'); assert.equal((await of('921128098885')).list[0].material, 'ABS', 'twelve digits too');
@@ -69,4 +69,28 @@ test('a sealed spool does not get damp until it is opened', async () => {
   await call('POST', `/api/spools/${a.id}/opened`, {}); m.placeSpool(b.id, { printerId: X1, slot: 0 });
   m.ageSpools(now + 10 * HOUR); m.ageSpools(now + 20 * HOUR); assert.ok(air(a.id) >= 10 && air(b.id) >= 5); assert.equal(m.db.get('SELECT sealed FROM spools WHERE id = ?', b.id).sealed, 0, 'a printer has it, so it was opened');
   await call('POST', '/api/spools', { ...f, count: 1, printerId: X1, slot: 0 }); assert.equal(m.db.get('SELECT sealed FROM spools ORDER BY id DESC').sealed, 0, 'straight into a printer is not sealed');
+});
+test('Polymaker is found by its article number too, and what the list lacks is asked of their shop', async () => {
+  const of = async c => (await call('GET', `/api/boxes?code=${encodeURIComponent(c)}`)).body;
+  let r = await of('pa02054'); assert.deepEqual([r.list.length, r.list[0].name, r.list[0].material], [1, 'Polymaker PolyLite PLA Magenta', 'PLA']);
+  assert.equal((await of('6938936719250')).list[0].name, 'Polymaker ABS Max Black', 'a box that was unknown before'); assert.match((await of('6938936716839')).list[0].name, /Basic PLA Black/);
+  assert.ok(onBox('PA02054') && onBox('CA19006') && onBox('PM1020006') && !onBox('PA0205') && !onBox('XA02054'), 'the live scanner takes them');
+  const many = (await call('GET', '/api/boxes/articles')).body; assert.ok(many.length > 700 && many.includes('PA02054') && many.every(c => /^[A-Z]{2}\d+$/.test(c)));
+  const was = m.catalog.get, urls = []; let up = true;
+  m.catalog.get = async url => { urls.push(url); if (!up) throw new Error('offline'); return { ok: true, status: 200, json: async () => (url.includes('/search/') ? { resources: { results: { products: [{ handle: 'new-pla' }] } } } : { title: 'Panchroma\u2122 New PLA', type: 'Panchroma Filament', variants: [{ title: 'Black / 2.85mm / 1kg', sku: 'CA99998', barcode: '1' }, { title: 'Teal / Refill / 1kg', sku: 'CA99999', barcode: '6938936799993' }] }) }; };
+  try {
+    r = await of('CA99999'); assert.deepEqual([r.list[0].name, r.list[0].material, r.list[0].total, r.list[0].empty], ['Polymaker Panchroma New PLA Teal', 'PLA', 1000, 0]); assert.ok(urls.every(u => u.startsWith('https://us.polymaker.com/')));
+    const n = urls.length; await of('CA99999'); assert.equal(urls.length, n, 'asked only once'); await of('4006381333931'); assert.equal(urls.length, n, 'other makers are not asked about there');
+    assert.deepEqual((await of('CA99998')).list, [], 'no 2.85 mm'); up = false; r = await of('CA88888'); assert.deepEqual([r.list, r.maker], [[], 'Polymaker'], 'without internet it just is not known');
+  } finally { m.catalog.get = was; }
+});
+test('a spool named after its maker gets the brand', () => {
+  for (const [name, brand] of [['Polymaker PLA', 'Polymaker'], ['Bambu Cyan TPU 75A', 'Bambu Lab'], ['PLA Black', '']]) { const id = m.saveSpool({ name, material: 'PLA', color: '#111111', total: 1000, remaining: 1000 }); const s = m.db.get("SELECT * FROM spools WHERE name = ? ORDER BY id DESC", name); assert.equal(s.brand, brand, name); }
+});
+test('a file sliced without a picture shows the one of its model', () => {
+  const png = Buffer.alloc(200); png.writeUInt32BE(0x89504e47, 0); png.write('IHDR', 12, 'latin1'); png.writeUInt32BE(64, 16); png.writeUInt32BE(64, 20);
+  const shape = Number(m.db.run("INSERT INTO shapes (name, size, added) VALUES ('a.stl', 1, 1)").lastInsertRowid), add = n => Number(m.db.run('INSERT INTO files (name, size, added, meta) VALUES (?, 1, 1, ?)', 'a.gcode', JSON.stringify({ plates: Array.from({ length: n }, (_, i) => ({ index: i + 1, filaments: [] })) })).lastInsertRowid);
+  const one = add(1), two = add(2); m.noteMade(one, shape, {}, []); m.noteMade(two, shape, {}, []); assert.ok(!fs.existsSync(m.thumbPath(one, 1)));
+  fs.mkdirSync(path.join(m.dir, 'models'), { recursive: true }); m.pictureShape(shape, png);
+  assert.ok(fs.existsSync(m.thumbPath(one, 1))); assert.ok(!fs.existsSync(m.thumbPath(two, 1)), 'not for several plates');
 });

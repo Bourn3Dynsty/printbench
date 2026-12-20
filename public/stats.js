@@ -100,7 +100,7 @@ function body() {
       tile('Print time', hours(t.seconds), 'hours', t.longest ? `Longest: ${t.longest.n}, ${time(t.longest.d)}` : 'Includes pauses', t.seconds, t.before?.seconds, true),
       tile('Filament', t.grams >= 1000 ? (t.grams / 1000).toFixed(2) : Math.round(t.grams).toString(), t.grams >= 1000 ? 'kg' : 'g', [t.noGrams && `${say.prints(t.noGrams)} did not say how much`].filter(Boolean).join('. ') || 'Counted up to where each print stopped', t.grams, t.before?.grams, true),
       t.wh > 0 && tile('Energy', (t.wh / 1000).toFixed(t.wh >= 10000 ? 0 : 1), 'kWh', `Measured by smart plugs, for ${t.measured} of ${t.prints} prints`, t.wh, t.before?.wh, true),
-      t.cost > 0 && tile('Cost', paid(app.data.prefs, t.cost), '', `${paid(app.data.prefs, t.cost / t.prints)} for an average print`, t.cost, t.before?.cost, true)),
+      t.cost > 0 && tile('Cost', paid(app.data.prefs, t.cost), '', `${paid(app.data.prefs, t.cost / t.costed)} for an average print${t.costed < t.prints ? `. ${t.prints - t.costed} of ${t.prints} have no price yet` : ''}`, t.cost, t.before?.cost, true)),
     h('section', { class: 'panel', 'aria-label': 'Over time' },
       h('div', { class: 'row between wrap' }, h('h2', null, `By ${t.unit}`), choices('What to show', MEASURES, view.measure, v => { view.measure = v; draw(); })),
       chart(t), h('details', null, h('summary', null, 'Show as a table'), table([t.unit[0].toUpperCase() + t.unit.slice(1), 'Prints:num', 'Print time:num', 'Filament:num'], t.buckets.filter(b => b.prints).map(b => [named(b, t.unit), String(b.prints), time(b.seconds), grams(b.grams)])))),

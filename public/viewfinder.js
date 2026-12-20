@@ -4,8 +4,8 @@ import { readImage } from './barcode.js';
 
 /** Whether this page may use the camera at all: only over https or on the computer itself. */
 export const canWatch = () => !!(window.isSecureContext && navigator.mediaDevices?.getUserMedia);
-/** Numbers on a box that are no shop barcode: Bambu Lab's twelve digits, MarsWork's seven, and those in also. Batch numbers are none. */
-export const onBox = (code, also = []) => { const c = String(code).replace(/[\s:-]+/g, '').toUpperCase().replace(/^0(?=\d{12}$)/, ''); return /^(\d{7}|\d{12})$/.test(c) || also.includes(c) || also.includes(`0${c}`); };
+/** Numbers on a box that are no shop barcode: Bambu Lab's twelve digits, MarsWork's seven, Polymaker's such as PA02054, and those in also. Batch numbers are none. */
+export const onBox = (code, also = []) => { const c = String(code).replace(/[\s:-]+/g, '').toUpperCase().replace(/^0(?=\d{12}$)/, ''); return /^(\d{7}|\d{12}|[CFP][A-Z]\d{5}(\d{2})?)$/.test(c) || also.includes(c) || also.includes(`0${c}`); };
 
 const STYLE = `.finder{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:#000;color:#fff;overflow:hidden;font:16px/1.4 system-ui,sans-serif}
 .finder video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}

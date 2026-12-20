@@ -101,7 +101,7 @@ button.wide:not(.primary) { color: var(--accent); border-color: var(--mark); }
 button.wide:not(.primary):hover:not(:disabled) { background: var(--soft); }
 button.with { display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding-left: 11px; }
 .hold .icon, .go .icon, .danger .icon { width: 15px; height: 15px; fill: currentColor; }
-.hold .icon { stroke-width: 4; }
+.hold .icon { stroke-width: 4; } .icon path[d^="M5 12h.01"] { stroke-width: 3.4; } /* the three dots */
 button.square { padding: 0; width: 34px; display: inline-grid; place-items: center; flex: none; }
 button.square[aria-pressed=true] { background: var(--soft); border-color: transparent; color: var(--accent); }
 button.bare { border-color: transparent; background: none; color: var(--dim); width: 28px; min-height: 28px; }
@@ -1110,7 +1110,7 @@ ul.temps li.hot .tl .icon, ul.temps li.hot b { color: light-dark(#c2410c, #ff9a6
 .card.printer.bench footer.acts > button:not(.primary) { min-height: 32px; }
 /* Files as tall tiles: the picture on top, then the name, details and the buttons */
 @media (min-width: 701px) {
-  .files { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
+  .files { grid-template-columns: repeat(auto-fill, minmax(272px, 1fr)); } /* wide enough for all four buttons of a file */
   .files > .card.file { flex-direction: column; }
   .files > .card.file > .thumb { width: 100%; height: auto; aspect-ratio: 4 / 3; border-radius: 0; object-fit: contain; background: light-dark(#eef1f5, #1b2026); border-bottom: 1px solid var(--line); margin: 0; }
   .files > .card.file > .thumb.none { display: grid; place-items: center; }
@@ -1405,3 +1405,5 @@ dialog.howto { width: min(760px, calc(100vw - 16px)); }
 .gd-tick { display: grid; justify-items: center; align-content: start; gap: 6px; padding: 12px 0; cursor: pointer; } .gd-tick input { width: 20px; height: 20px; margin: 0; } .gd-tick span { color: var(--dim); font-size: 12px; }
 .gd-steps summary { padding: 12px 12px 12px 0; cursor: pointer; } .gd-steps summary b { margin-right: 8px; } .gd-steps details > .stack { padding: 0 12px 14px 0; gap: 10px; }
 .guide .gd-steps details ol { list-style: decimal; margin: 0; padding-left: 22px; display: grid; gap: 6px; } .gd-ok b { color: var(--good); } .gd-no b { color: var(--warn); }
+/* On a phone the four buttons of a file stay on one line too */
+@media (max-width: 700px) { .card.file > section > .row:last-child { gap: 6px; } .card.file > section > .row:last-child > button.grow { padding-inline: 8px; } .card.file > section > .row:last-child > button.primary .icon { display: none; } }
