@@ -147,10 +147,10 @@ test('ordering: pasted Polymaker, Amazon and Bambu links each go the right way',
     { id: 2, name: 'Sunlu PLA', count: 3, link: readShopLink('https://www.amazon.com/gp/product/B07PGY2JP1').link },
     { id: 3, name: 'PLA Basic', count: 1, link: 'https://us.store.bambulab.com/products/pla-basic-filament?id=1', shop: 'Bambu Lab' },
   ]);
-  assert.deepEqual(plan.map(g => g.kind), ['cart', 'amazon', 'pages']);
+  assert.deepEqual(plan.map(g => g.kind), ['cart', 'bambu', 'amazon']);
   assert.equal(plan[0].url, 'https://shop.polymaker.com/cart/43631458091065:2?storefront=true');
-  assert.equal(plan[1].url, 'https://www.amazon.com/gp/aws/cart/add.html?ASIN.1=B07PGY2JP1&Quantity.1=3');
-  assert.equal(plan[2].shop, 'Bambu Lab');
+  assert.equal(plan[2].url, 'https://www.amazon.com/gp/aws/cart/add.html?ASIN.1=B07PGY2JP1&Quantity.1=3');
+  assert.equal(plan[1].shop, 'Bambu Lab');
 });
 
 import { isPlateCheck } from '../lib/plates.js';

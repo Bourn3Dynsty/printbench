@@ -159,11 +159,12 @@ test('ordering everything fills each cart that takes one and lists the rest page
     w(5, { shop: 'Bambu Lab', link: 'https://us.store.bambulab.com/products/pa6-cf?id=1' }),
     w(6, { name: 'Nozzle wipers' }),
   ]);
-  assert.deepEqual(plan.map(g => [g.kind, g.shop, g.items.length]), [['cart', 'Polymaker', 2], ['amazon', 'Amazon', 1], ['pages', 'Bambu Lab', 2], ['none', 'No shop page', 1]]);
+  assert.deepEqual(plan.map(g => [g.kind, g.shop, g.items.length]), [['cart', 'Polymaker', 2], ['bambu', 'Bambu Lab', 2], ['amazon', 'Amazon', 1], ['none', 'No shop page', 1]]);
   assert.equal(plan[0].url, 'https://shop.polymaker.com/cart/111:2,222:1?storefront=true');
   assert.equal(plan[0].sum, 30);
-  assert.equal(plan[1].url, 'https://www.amazon.com/gp/aws/cart/add.html?ASIN.1=B0ABCDEFGH&Quantity.1=3');
-  assert.equal(plan[2].items[0].link, 'https://us.store.bambulab.com/products/abs-filament?id=42851556556936');
+  assert.equal(plan[2].url, 'https://www.amazon.com/gp/aws/cart/add.html?ASIN.1=B0ABCDEFGH&Quantity.1=3');
+  assert.equal(plan[1].items[0].link, 'https://us.store.bambulab.com/products/abs-filament?id=42851556556936');
+  assert.equal(plan[1].url, 'https://us.store.bambulab.com/cart#printbench=abs-filament.42851556556936.1,pa6-cf.1.1');
 });
 
 test('the best price for a filament goes on the list, and what was ordered adds up', t => {

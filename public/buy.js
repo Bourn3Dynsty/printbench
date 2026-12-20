@@ -1,10 +1,11 @@
 // The shop: what is running out, the shopping list, and parts and filament from the makers' own shops. You pay on their site, never here.
-import { openSite, newTab } from './native.js';
+import { openSite, newTab, native } from './native.js';
 import { h, api, act, open, show, dialog, toast, field, select } from './ui.js';
 import { app, icon, iconButton } from './common.js';
 import { PARTS, U1, bambuPage, bambuSearch, partsFor, spoolFrom, spoolName, needs } from './parts.js';
 import { goodsPanel, lookFor, paid, away, small } from './goods.js';
 import { dealsPanel } from './deals.js';
+import { bookmark } from './bambucart.js';
 
 const REGIONS = [['us', 'United States'], ['eu', 'Europe'], ['uk', 'United Kingdom'], ['ca', 'Canada'], ['au', 'Australia']];
 const state = { tab: '', q: '', items: [], quiet: [], error: '', busy: false, run: 0 };
@@ -69,12 +70,37 @@ function basket(shop, cart, rows) {
   const sum = rows.reduce((a, w) => a + w.price * w.count, 0), ids = rows.map(w => w.id);
   return h('div', { class: 'stack basket' }, h('div', { class: 'row between' }, h('h3', null, shop), sum > 0 && rows.every(w => w.price > 0) && h('span', { class: 'num dim' }, `about ${paid(sum, rows[0].currency)}`)), h('ul', { class: 'tapes' }, rows.map(wantLine)),
     h('div', { class: 'row end' }, h('button', { 'aria-label': `I ordered the things from ${shop}`, onclick: act(async () => { await api('POST', '/api/wants/ordered', { ids }); toast('Moved to On its way.'); }) }, 'I ordered this'),
-      cart && h('button', { class: 'primary', onclick: () => fillCart(ids) }, `Open cart at ${shop}`)));
+      cart ? h('button', { class: 'primary', onclick: () => fillCart(ids) }, `Open cart at ${shop}`) : rows.some(w => BAMBU.test(w.link)) && h('button', { class: 'primary', onclick: () => orderDialog(ids) }, 'Send to the Bambu Lab cart')));
+}
+const BAMBU = /^https:\/\/[a-z]{2,6}\.store\.bambulab\.com\//;
+/** This browser has the bookmark button already. Only kept here, because each browser has its own bookmarks. */
+const HAS = 'bambu-cart-button', hasButton = () => { try { return localStorage.getItem(HAS) === '1'; } catch { return false; } }, setButton = on => { try { if (on) localStorage.setItem(HAS, '1'); else localStorage.removeItem(HAS); } catch { /* asked again next time */ } };
+async function copyButton() {
+  const text = bookmark(); let ok = true;
+  try { await navigator.clipboard.writeText(text); } catch { const t = h('textarea', { style: 'position:fixed;opacity:0' }, text); dialog.append(t); t.select(); ok = document.execCommand('copy'); t.remove(); } // without https
+  toast(ok ? 'Copied. Paste it as the address of a bookmark.' : 'This browser did not let it be copied. Drag the button instead.');
+}
+/** Bambu Lab's cart only takes things from its own pages, so a bookmark button adds the list there, in the browser where you are signed in. */
+function bambuSteps(g, sent) {
+  const box = h('div', { class: 'stack' }), touch = matchMedia('(pointer: coarse)').matches;
+  const send = h('button', { class: 'primary', onclick: () => { openSite(g.url); sent(); send.textContent = 'Opened. Open it again'; send.classList.remove('primary'); } }, 'Send to the Bambu Lab cart');
+  const draw = () => {
+    if (hasButton()) return box.replaceChildren(h('p', { class: 'dim small' }, touch ? "Bambu Lab's cart opens. There, tap the address bar, type Fill Bambu cart and tap your bookmark. It adds all of this and says what is sold out." : "Bambu Lab's cart opens. There, press your Fill Bambu cart bookmark. It adds all of this and says what is sold out."),
+      send, h('button', { class: 'link small', onclick: () => { setButton(false); draw(); } }, 'Set up the bookmark again'));
+    const tag = h('a', { class: 'button bmark', href: bookmark(), draggable: 'true', onclick: e => { e.preventDefault(); toast('Drag it to your bookmarks bar.'); } }, 'Fill Bambu cart');
+    box.replaceChildren(h('p', { class: 'small' }, h('b', null, 'Set up once. '), "Bambu Lab's cart only takes things from its own pages, so a bookmark button adds your list there. It never sees your sign-in and never checks out."),
+      touch ? h('ol', { class: 'small steps' }, h('li', null, 'Press Copy it.'), h('li', null, 'In this browser, bookmark any page. Edit that bookmark: name it Fill Bambu cart, and paste what you copied as its address.')) :
+        h('ol', { class: 'small steps' }, h('li', null, 'Show your bookmarks bar (Ctrl+Shift+B, on a Mac ⌘+Shift+B).'), h('li', null, 'Drag this onto it: ', tag)),
+      h('div', { class: 'row wrap' }, touch && h('button', { class: 'primary', onclick: copyButton }, 'Copy it'), h('button', { class: touch ? '' : 'primary', onclick: () => { setButton(true); draw(); } }, 'It is there'), !touch && h('button', { onclick: copyButton }, 'Copy it')),
+      native && h('p', { class: 'dim small' }, "The shop opens in your browser, not in this app, so the bookmark belongs there. Opening Print Bench in that browser once is the easiest way to set it up."));
+  };
+  draw();
+  return box;
 }
 /** Order everything: each shop's cart filled where it takes one, otherwise each item's page in turn. You check out on their site. */
-async function orderDialog() {
+async function orderDialog(only) {
   let groups;
-  try { ({ groups } = await api('POST', '/api/wants/plan', {})); } catch (e) { toast(e.message); return; }
+  try { ({ groups } = await api('POST', '/api/wants/plan', only ? { ids: only } : {})); } catch (e) { toast(e.message); return; }
   const opened = new Set(), go = openSite;
   const what = g => `${g.items.reduce((a, i) => a + i.count, 0)} ${g.items.reduce((a, i) => a + i.count, 0) === 1 ? 'thing' : 'things'}${g.sum > 0 ? `, about ${paid(g.sum, g.currency)}` : ''}`;
   const lines = g => h('ul', { class: 'small dim olist' }, g.items.map(i => h('li', null, `${i.count}× ${i.name}${i.detail ? `, ${i.detail}` : ''}`)));
@@ -83,7 +109,7 @@ async function orderDialog() {
     if (g.kind === 'cart' || g.kind === 'amazon') {
       const b = h('button', { class: 'primary', onclick: () => { go(g.url); opened.add(g.shop); b.textContent = `Opened. Open the ${g.shop} cart again`; b.classList.remove('primary'); } }, `Send to the ${g.shop} cart`);
       box.append(lines(g), h('p', { class: 'dim small' }, g.kind === 'amazon' ? 'Amazon asks you to confirm adding them, then you check out there.' : 'Their checkout opens with all of this in the cart.'), b);
-    } else if (g.kind === 'pages') {
+    } else if (g.kind === 'pages' || g.kind === 'bambu') {
       // No cart link here: each page opens with the right color and size picked, and you press Add to cart on it.
       let at = 0;
       const rows = g.items.map((i, n) => h('li', { class: 'row between' }, h('span', { class: 'grow' }, `${i.count}× ${i.name}${i.detail ? `, ${i.detail}` : ''}`), h('button', { class: 'small', onclick: () => { go(i.link); mark(n); } }, 'Open')));
@@ -92,19 +118,22 @@ async function orderDialog() {
       const draw = () => { next.hidden = at >= g.items.length; next.textContent = at ? `Open the next one (${at + 1} of ${g.items.length})` : `Open the first one (1 of ${g.items.length})`; if (at >= g.items.length) opened.add(g.shop); };
       next.onclick = () => { go(g.items[at].link); mark(at); };
       draw();
-      box.append(h('p', { class: 'dim small' }, `${g.shop}'s shop can't take a whole cart from another site, so each page opens with the right color and size picked. Press Add to cart there, then come back for the next. How many to add is shown here.`), h('ul', { class: 'olist pages' }, rows), next);
+      if (g.kind === 'bambu') {
+        next.classList.remove('primary');
+        box.append(lines(g), bambuSteps(g, () => opened.add(g.shop)), h('details', { class: 'small' }, h('summary', null, 'One page at a time instead'), h('p', { class: 'dim' }, 'Each page opens with the color and size picked. Press Add to cart there, then come back for the next.'), h('ul', { class: 'olist pages' }, rows), next));
+      } else box.append(h('p', { class: 'dim small' }, `${g.shop}'s shop can't take a whole cart from another site, so each page opens with the right color and size picked. Press Add to cart there, then come back for the next. How many to add is shown here.`), h('ul', { class: 'olist pages' }, rows), next);
     } else box.append(lines(g), h('p', { class: 'dim small' }, 'These have no shop page. Add a link to them on the list, or order them yourself.'));
     return box;
   };
   const ids = groups.flatMap(g => g.items.map(i => i.id));
-  show('Order everything', h('div', { class: 'stack' }, groups.length ? groups.map(card) : h('p', { class: 'dim' }, 'The shopping list is empty.'),
+  show(only ? 'Send to the cart' : 'Order everything', h('div', { class: 'stack' }, groups.length ? groups.map(card) : h('p', { class: 'dim' }, 'The shopping list is empty.'),
     groups.length > 0 && h('p', { class: 'dim small' }, 'Nothing is bought in Print Bench: you check the cart and pay on each shop\'s own site, and their price counts.')),
   groups.length > 0 && h('button', { class: 'primary', onclick: act(async () => { await api('POST', '/api/wants/ordered', { ids }); dialog.close(); toast('Moved to On its way.'); }) }, 'I ordered all of it'),
   h('button', { onclick: () => dialog.close() }, 'Close'));
 }
 function listPanel() {
   const list = app.data.wants.filter(w => w.state === 0), shops = Map.groupBy(list, w => JSON.stringify([w.shop || 'Other', w.store && w.variant ? siteOf(w) : '']));
-  return h('section', { class: 'panel', 'aria-label': 'Shopping list' }, h('div', { class: 'row between' }, h('h2', null, 'Shopping list'), h('div', { class: 'row' }, h('button', { onclick: ownDialog }, 'Add something else'), list.length > 0 && h('button', { class: 'primary', onclick: orderDialog }, icon('shop'), 'Order everything'))),
+  return h('section', { class: 'panel', 'aria-label': 'Shopping list' }, h('div', { class: 'row between' }, h('h2', null, 'Shopping list'), h('div', { class: 'row' }, h('button', { onclick: ownDialog }, 'Add something else'), list.length > 0 && h('button', { class: 'primary', onclick: () => orderDialog() }, icon('shop'), 'Order everything'))),
     list.length ? [...shops].map(([k, rows]) => basket(...JSON.parse(k), rows)) : h('p', { class: 'dim' }, 'Empty. Add parts or filament below, or from what is worth ordering.'),
     list.some(w => w.variant) && h('p', { class: 'dim small' }, "The cart opens on the shop's own site with these things in it. You check and pay there, and the price there counts."));
 }

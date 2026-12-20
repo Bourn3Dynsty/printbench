@@ -818,6 +818,7 @@ body.friend { min-height: 100dvh; }
 .olist.pages li { padding: 4px 0; border-top: 1px solid var(--line); }
 .olist.pages li:first-child { border-top: 0; }
 .olist.pages li.done span::before { content: "✓ "; color: var(--good); font-weight: 700; }
+.bmark { display: inline-flex; align-items: center; min-height: 36px; padding: 0 14px; border: 1px dashed var(--ink); border-radius: 8px; color: var(--ink); font-weight: 600; text-decoration: none; cursor: grab; }
 /* Shop summary tiles */
 .stiles { margin-bottom: 6px; display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
 .stile { display: flex; gap: 12px; align-items: flex-start; padding: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
