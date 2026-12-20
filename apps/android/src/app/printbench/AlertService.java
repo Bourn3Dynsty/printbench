@@ -5,6 +5,10 @@ import java.io.ByteArrayInputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+import java.util.Date;
+import java.util.HashSet;
+import java.util.Set;
 
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -16,8 +20,10 @@ import android.content.Intent;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.os.IBinder;
+import android.text.format.DateFormat;
 import android.util.Log;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
@@ -26,7 +32,9 @@ import org.json.JSONObject;
  */
 public class AlertService extends Service {
   private static final int SELF = 1, SIGN_IN = 2, FIRST = 100;
-  private static final String PAUSE = "app.printbench.PAUSE";
+  private static final String PAUSE = "app.printbench.PAUSE", HUSH = "app.printbench.HUSH";
+  /** Prints whose progress was swiped away. They stay away until another one starts. */
+  private static final Set<String> hushed = Collections.synchronizedSet(new HashSet<>());
   private final Object wake = new Object();
   /** The server did not accept the sign-in. It is tried again when the app was used, as someone may have signed in there. */
   static volatile boolean signedOut;
@@ -34,6 +42,7 @@ public class AlertService extends Service {
   private volatile HttpURLConnection line;
   private volatile boolean hurry;
   private Network network;
+  private JSONArray now; private long nowAt; // what the printers did when the server last said so
   private ConnectivityManager.NetworkCallback watch;
 
   /** Starts, refreshes or stops it, after what is chosen in the app. */
@@ -45,9 +54,9 @@ public class AlertService extends Service {
 
   static void channels(Context c) {
     NotificationManager m = c.getSystemService(NotificationManager.class);
-    String[][] all = {{"problem", "Problems", "A print fails, pauses or needs you"}, {"done", "Finished prints", "A print or drying is done"}, {"other", "Other alerts", "First layer, maintenance, questions, deals and more"}, {"quiet", "Progress, without a sound", "25, 50 and 75%, and what comes in your quiet hours"}, {"listening", "Listening for alerts", "Shown by Android while the app stays connected. You can turn this one off."}};
-    int[] weight = {NotificationManager.IMPORTANCE_HIGH, NotificationManager.IMPORTANCE_DEFAULT, NotificationManager.IMPORTANCE_DEFAULT, NotificationManager.IMPORTANCE_LOW, NotificationManager.IMPORTANCE_MIN};
-    for (int i = 0; i < all.length; i++) { NotificationChannel n = new NotificationChannel(all[i][0], all[i][1], weight[i]); n.setDescription(all[i][2]); if (i == 4) n.setShowBadge(false); m.createNotificationChannel(n); }
+    String[][] all = {{"problem", "Problems", "A print fails, pauses or needs you"}, {"done", "Finished prints", "A print or drying is done"}, {"other", "Other alerts", "First layer, maintenance, questions, deals and more"}, {"quiet", "Progress, without a sound", "25, 50 and 75%, and what comes in your quiet hours"}, {"listening", "Listening for alerts", "Shown by Android while the app stays connected. You can turn this one off."}, {"live", "Running prints", "How far each print is, with a bar that moves along, until it is done"}};
+    int[] weight = {NotificationManager.IMPORTANCE_HIGH, NotificationManager.IMPORTANCE_DEFAULT, NotificationManager.IMPORTANCE_DEFAULT, NotificationManager.IMPORTANCE_LOW, NotificationManager.IMPORTANCE_MIN, NotificationManager.IMPORTANCE_LOW};
+    for (int i = 0; i < all.length; i++) { NotificationChannel n = new NotificationChannel(all[i][0], all[i][1], weight[i]); n.setDescription(all[i][2]); if (i >= 4) n.setShowBadge(false); m.createNotificationChannel(n); }
   }
   static Notification.Builder note(Context c, String channel, String title, String text) {
     return new Notification.Builder(c, channel).setSmallIcon(R.drawable.small).setColor(0xff2f7df6).setContentTitle(title).setContentText(text).setStyle(new Notification.BigTextStyle().bigText(text));
@@ -76,6 +85,7 @@ public class AlertService extends Service {
   @Override public int onStartCommand(Intent i, int flags, int id) {
     startForeground(SELF, note(this, "listening", "Listening for alerts", "Connected to your Print Bench").setOngoing(true).setContentIntent(look(this, "printers", SELF)).build());
     if (i != null && PAUSE.equals(i.getAction())) { pause(i.getIntExtra("printer", 0), i.getIntExtra("note", 0)); if (worker != null) return START_STICKY; }
+    if (i != null && HUSH.equals(i.getAction())) { hushed.add(String.valueOf(i.getStringExtra("print"))); if (worker != null) return START_STICKY; }
     if (Server.address(this) == null || Server.alerts(this) == null) { stopSelf(); return START_NOT_STICKY; }
     Thread old = worker, t = new Thread(this::listen, "alerts"); worker = t;
     if (old != null) hurry(true);
@@ -83,6 +93,7 @@ public class AlertService extends Service {
   }
   @Override public void onDestroy() {
     up = null; worker = null; hurry(true); Silence.stop(this);
+    for (android.service.notification.StatusBarNotification n : notes().getActiveNotifications()) if ("live".equals(n.getNotification().getChannelId())) notes().cancel(n.getId());
     getSystemService(ConnectivityManager.class).unregisterNetworkCallback(watch); super.onDestroy();
   }
   @Override public IBinder onBind(Intent i) { return null; }
@@ -102,7 +113,7 @@ public class AlertService extends Service {
         if (code == 401) { signedOut = true; signIn(); wait = 900; } else if (code == 200) {
           signedOut = false; notes().cancel(SIGN_IN); wait = 5;
           try (BufferedReader in = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
-            for (String l; mine() && (l = in.readLine()) != null; ) { if (l.isEmpty()) Silence.heard(this, null); else heard(new JSONObject(l)); }
+            for (String l; mine() && (l = in.readLine()) != null; ) { if (l.isEmpty()) { Silence.heard(this, null); JSONArray same = now; if (same != null && System.currentTimeMillis() - nowAt > 3 * 60000) running(same); } else heard(new JSONObject(l)); }
           }
         }
       } catch (Exception e) { Log.i("PrintBench", "Alerts: " + e); } finally { if (c != null) c.disconnect(); }
@@ -114,9 +125,10 @@ public class AlertService extends Service {
   }
   private void heard(JSONObject a) {
     Server.memory(this).edit().putLong("since", a.optLong("id")).apply();
-    Silence.heard(this, a.optJSONArray("now")); if (a.has("now")) PrinterWidget.draw(this, "");
+    JSONArray all = a.optJSONArray("now"); Silence.heard(this, all); if (all != null) { now = all; PrinterWidget.draw(this, ""); running(all); }
     String title = a.optString("title"); if (title.isEmpty()) return;
     String kind = a.optString("kind"), body = a.optString("body");
+    if (kind.equals("progress") && follows()) return; // the bar says it already
     int printer = a.optInt("printerId"), at = FIRST + (printer > 0 ? printer * 2 + (kind.equals("progress") ? 1 : 0) : 1000000 + kind.hashCode() % 1000);
     String channel = a.optBoolean("silent") || kind.equals("progress") ? "quiet" : kind.equals("problem") || kind.equals("done") ? kind : "other";
     Notification.Builder n = note(this, channel, title, body).setAutoCancel(true).setWhen(a.optLong("id")).setShowWhen(true).setContentIntent(look(this, printer > 0 ? "printer/" + printer : kind.equals("ask") ? "queue" : "home", at));
@@ -125,6 +137,29 @@ public class AlertService extends Service {
       n.addAction(new Notification.Action.Builder(null, "Pause the print", PendingIntent.getForegroundService(this, at, p, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build());
     }
     notes().notify(at, n.build());
+  }
+  /** Whether running prints are shown, which can be turned off in Android's settings. */
+  private boolean follows() { NotificationChannel c = notes().getNotificationChannel("live"); return c != null && c.getImportance() != NotificationManager.IMPORTANCE_NONE; }
+  /** One notification for each running print, which moves along and goes away when the print is over. */
+  private void running(JSONArray now) {
+    nowAt = System.currentTimeMillis();
+    JSONArray only = null; try { only = new JSONObject(Server.alerts(this)).getJSONObject("options").optJSONArray("printers"); } catch (Exception e) { /* all of them */ }
+    for (int i = 0; i < now.length(); i++) {
+      JSONObject p = now.optJSONObject(i); if (p == null) continue;
+      int id = p.optInt("id"), at = FIRST + id * 2 + 1, percent = Math.max(0, Math.min(100, p.optInt("percent"))), left = p.optInt("left");
+      String state = p.optString("state"), job = p.optString("job"), print = id + "|" + job; boolean mine = only == null, paused = state.equals("paused");
+      for (int k = 0; only != null && k < only.length(); k++) mine |= only.optInt(k) == id;
+      if (!p.has("percent") || !mine || !follows()) { notes().cancel(at); if (!p.has("percent") && !state.equals("offline")) hushed.removeIf(x -> x.startsWith(id + "|")); continue; }
+      if (hushed.contains(print)) continue;
+      String text = paused ? "Paused at " + percent + "%" : p.optBoolean("needs") ? "Needs you, at " + percent + "%" : state.equals("preparing") && percent == 0 ? "Getting ready"
+        : percent + "%" + (left > 0 ? ", " + PrinterWidget.length(left) + " left, done about " + DateFormat.getTimeFormat(this).format(new Date(System.currentTimeMillis() + left * 60000L)) : "");
+      Notification.Builder n = note(this, "live", p.optString("name") + (job.isEmpty() ? "" : ": " + job), text).setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false).setCategory(Notification.CATEGORY_PROGRESS)
+        .setProgress(100, percent, state.equals("preparing") && percent == 0).setTimeoutAfter(6 * 60000) // the server says something every 25 seconds, so this one is out of date
+        .setContentIntent(look(this, "printer/" + id, at))
+        .setDeleteIntent(PendingIntent.getService(this, at, new Intent(this, AlertService.class).setAction(HUSH).putExtra("print", print), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
+      if (state.equals("printing")) n.addAction(new Notification.Action.Builder(null, "Pause the print", PendingIntent.getForegroundService(this, at, new Intent(this, AlertService.class).setAction(PAUSE).putExtra("printer", id).putExtra("note", at - 1), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build());
+      notes().notify(at, n.build());
+    }
   }
   private void signIn() {
     notes().notify(SIGN_IN, note(this, "problem", "Sign in to Print Bench again", "Your sign-in on this phone has ended, so alerts can't reach you.").setAutoCancel(true).setOnlyAlertOnce(true).setContentIntent(look(this, "home", SIGN_IN)).build());

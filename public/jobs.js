@@ -1,5 +1,6 @@
 // Adding printers, queueing and starting prints.
 import { h, api, act, open, ask, field, select, toast, show, dialog } from './ui.js';
+import { plateMap } from './platemap.js';
 import { onlyText, app, time, clock, grams, ACTIVE, isFree, photoOf, thumb, plateOf, icon, iconButton, control, send, doingOf, meter, dueField, dueFrom, dueText, dueClass } from './common.js';
 import { asks, runs } from './asks.js';
 import { printerArt } from './art.js';
@@ -176,16 +177,19 @@ export function startDialog(j, later_ = {}) {
 
 function skipDialog(p) {
   const j = app.data.jobs.find(x => x.printer_id === p.id && x.status === 'printing'), pl = j && plateOf(j);
-  open('Skip objects', [
+  const spot = h('div', { class: 'stack' }, pl?.thumb && h('img', { class: 'plate', src: `/api/files/${j.file_id}/thumb?plate=${j.plate}`, alt: 'The plate as sliced' })), boxes = [];
+  let map = null; const told = () => { map?.draw(); const n = boxes.filter(b => b.checked && !b.disabled).length; submit.textContent = n ? `Skip ${n} ${n === 1 ? 'object' : 'objects'}` : 'Skip chosen'; };
+  const { submit } = open('Skip objects', [
     h('p', null, "Choose what has gone wrong. The printer leaves those out and finishes the rest. You can't undo this."),
-    pl?.thumb && h('img', { class: 'plate', src: `/api/files/${j.file_id}/thumb?plate=${j.plate}`, alt: 'The plate as sliced' }),
-    h('div', { class: 'stack' }, p.objects.map((o, i) => h('label', { class: 'check' }, h('input', { type: 'checkbox', name: `o${i}`, disabled: o.skipped, checked: o.skipped }),
-      h('span', { class: o.skipped ? 'dim' : '' }, o.name, o.skipped && ' (skipped)')))),
+    spot,
+    h('div', { class: 'stack' }, p.objects.map((o, i) => h('label', { class: 'check' }, boxes[i] = h('input', { type: 'checkbox', name: `o${i}`, disabled: o.skipped, checked: o.skipped, onchange: () => told() }),
+      h('span', { class: o.skipped ? 'dim' : '' }, `${i + 1}. ${o.name}`, o.skipped && ' (skipped)')))),
   ], 'Skip chosen', d => {
     const ids = p.objects.filter((o, i) => !o.skipped && d.get(`o${i}`)).map(o => o.id);
     if (!ids.length) throw new Error('Choose at least one object.');
     return send(p, 'skip', ids);
   });
+  plateMap(p.id, p.objects, i => boxes[i].checked, i => { boxes[i].checked = !boxes[i].checked; told(); }).then(m => { if (!m || !spot.isConnected) return; map = m; spot.replaceChildren(h('p', { class: 'dim small' }, 'Tap an object on the plate, or tick it below.'), m.el); m.draw(); }, () => {});
 }
 
 const can = () => ['owner', 'operator'].includes(app.me.role);

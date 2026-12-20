@@ -2,6 +2,7 @@
 // Moonraker HTTP) so the app can be tested without hardware.
 import http from 'node:http';
 import tls from 'node:tls';
+import zlib from 'node:zlib';
 import fs from 'node:fs';
 import { Aedes } from 'aedes';
 import FtpSrv from 'ftp-srv';
@@ -232,6 +233,14 @@ export function paths({ layers = 60, cx = 128, cy = 128, r = 32, tools = [0], tu
 }
 
 // ---- sample files, laid out the way the slicers write them
+/** A square PNG. at(x, y) gives [r, g, b], or null where it is see-through. */
+export function drawPng(n, at) {
+  const raw = Buffer.alloc((n * 4 + 1) * n);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const c = at(x, y); if (c) raw.set([...c, 255], y * (n * 4 + 1) + 1 + x * 4); }
+  const chunk = (t, d) => { const c = Buffer.concat([Buffer.from(t), d]), l = Buffer.alloc(4), k = Buffer.alloc(4); l.writeUInt32BE(d.length); k.writeUInt32BE(zlib.crc32(c)); return Buffer.concat([l, c, k]); };
+  const head = Buffer.alloc(13); head.writeUInt32BE(n); head.writeUInt32BE(n, 4); head.set([8, 6], 8);
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
 export function make3mf(path, { model = 'Bambu Lab X1 Carbon', sliced = true, plates, thumb = PNG, gcode, shape } = {}) { // an unsliced one only has a picture
   plates ??= [{ filaments: [{ id: 1, type: 'PLA', color: '#1F6FEB', g: 20 }, { id: 3, type: 'PETG', color: '#E4572E', g: 10 }] }];
   const zip = new yazl.ZipFile(), add = (n, v) => zip.addBuffer(Buffer.from(v), n);
@@ -248,7 +257,7 @@ export function make3mf(path, { model = 'Bambu Lab X1 Carbon', sliced = true, pl
       ${p.dynamic ? '<metadata key="enable_filament_dynamic_map" value="true"/>' : ''}${(p.nozzles || []).map(([id, side, size = '0.4', flow = 'Standard']) => `<nozzle id="${id}" extruder_id="${side === 'left' ? 1 : 2}" nozzle_diameter="${size}" volume_type="${flow}"/>`).join('')}
       ${(p.objects || []).map(([id, name]) => `<object identify_id="${id}" name="${name}" skipped="false"/>`).join('')}
       ${p.filaments.map(f => `<filament id="${f.id}" tray_info_idx="GFA00" type="${f.type}" color="${f.color}" used_m="1" used_g="${f.g}"${f.groups ? ` group_id="${f.groups}"` : ''}/>`).join('')}</plate>`).join('')}</config>`);
-    plates.forEach((_, i) => { add(`Metadata/plate_${i + 1}.gcode`, gcode || 'G28\n'.repeat(50000)); add(`Metadata/plate_${i + 1}.png`, thumb); });
+    plates.forEach((_, i) => { add(`Metadata/plate_${i + 1}.gcode`, gcode || 'G28\n'.repeat(50000)); add(`Metadata/plate_${i + 1}.png`, thumb); for (const k of ['top', 'pick']) if (_[k]) add(`Metadata/${k}_${i + 1}.png`, _[k]); });
   }
   else if (thumb) add('Metadata/plate_1.png', thumb);
   zip.end();

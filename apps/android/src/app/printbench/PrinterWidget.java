@@ -80,5 +80,5 @@ public class PrinterWidget extends AppWidgetProvider {
     r.setOnClickPendingIntent(R.id.row, AlertService.look(c, "printer/" + id, 900000 + id));
     return r;
   }
-  private static String length(int min) { return min < 60 ? min + " min" : min / 60 + " h" + (min % 60 > 0 && min < 600 ? " " + min % 60 + " min" : ""); }
+  static String length(int min) { return min < 60 ? min + " min" : min / 60 + " h" + (min % 60 > 0 && min < 600 ? " " + min % 60 + " min" : ""); }
 }

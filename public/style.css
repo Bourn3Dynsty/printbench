@@ -1427,3 +1427,18 @@ body.dragging .bringzone { border-color: var(--accent); background: var(--soft);
 .tray li progress { margin-top: 5px; height: 4px; } .tray .sign .icon { width: 18px; height: 18px; color: var(--dim); } .tray .done .sign .icon { color: var(--accent); } .tray .bad .sign .icon { color: var(--bad); }
 .tray.small ul { display: none; }
 @media (max-width: 760px) { .tray { right: 12px; left: 12px; width: auto; bottom: calc(78px + env(safe-area-inset-bottom)); } }
+
+/* Makers, their collections, and what people say about a model */
+button.mk-maker { width: 100%; padding: 6px 8px; margin: 0 -8px; border: 0; border-radius: 12px; background: none; box-shadow: none; text-align: left; font-weight: 400; justify-content: flex-start; white-space: normal; } button.mk-maker:hover:not(:disabled) { background: var(--soft); } button.mk-maker > .icon { width: 18px; height: 18px; margin: 0; color: var(--dim); }
+.mk-back { margin: 0 0 10px; min-height: 36px; }
+.mk-who { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; } .mk-who > .mk-face { width: 64px; height: 64px; font-size: 26px; } .mk-who h2 { margin: 0 0 4px; overflow-wrap: anywhere; } .mk-who .grow { min-width: 180px; }
+.mk-page .words { white-space: pre-line; overflow-wrap: anywhere; margin: 0; max-width: 80ch; }
+.mk-sets, .mk-makers { display: flex; gap: 10px; overflow-x: auto; padding: 3px; scrollbar-width: thin; }
+.mk-sets button { flex: 0 0 132px; min-width: 0; display: grid; gap: 2px; padding: 0 0 8px; border: 0; border-radius: 12px; overflow: hidden; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); text-align: left; font-weight: 400; } .mk-sets button > :not(.mk-pic) { margin: 0 9px; font-size: 13px; }
+.mk-sets [aria-pressed=true] { box-shadow: 0 0 0 2px var(--mark); background: var(--panel); color: var(--ink); }
+.mk-makers button { flex: 0 0 76px; min-width: 0; display: grid; justify-items: center; gap: 5px; padding: 6px 2px; border: 0; background: none; box-shadow: none; font-weight: 400; } .mk-makers .mk-face { width: 48px; height: 48px; font-size: 20px; } .mk-makers small { max-width: 100%; }
+.mk-reviews { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; } .mk-review { display: flex; gap: 12px; align-items: flex-start; padding-bottom: 14px; border-bottom: 1px solid var(--line); } .mk-review > .mk-face { width: 34px; height: 34px; font-size: 14px; } .mk-review .stack { gap: 5px; min-width: 0; } .mk-review p { margin: 0; }
+.mk-stars { color: light-dark(#a85f00, #f5b53d); letter-spacing: 1px; } .mk-stars i { font-style: normal; color: var(--line); }
+.platemap { display: block; width: min(100%, 420px); aspect-ratio: 1; margin: 0 auto; border-radius: 12px; background: var(--sunk); cursor: pointer; touch-action: manipulation; }
+.mk-shots { display: flex; flex-wrap: wrap; gap: 8px; } .mk-shots button { padding: 0; border: 0; min-width: 0; min-height: 0; width: 84px; height: 84px; border-radius: 10px; overflow: hidden; background: var(--sunk); box-shadow: none; } .mk-shots img { width: 100%; height: 100%; object-fit: cover; display: block; } .mk-shots [aria-expanded=true] { width: min(100%, 620px); height: auto; } .mk-shots [aria-expanded=true] img { height: auto; }
+.mk-answers:empty { display: none; } .mk-answers { border-left: 3px solid var(--line); padding-left: 12px; }

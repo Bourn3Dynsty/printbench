@@ -295,6 +295,12 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
       res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=31536000, immutable' }); // file numbers are never reused
       return res.end(fs.readFileSync(file));
     }
+    if (is('GET', 'files', 'pick')) { // the plate from above, for tapping on its objects
+      const png = await manager.pickPicture(id, parseInt(url.searchParams.get('plate')) || 1, !!url.searchParams.get('top'));
+      if (!png) return json(res, 404, { error: 'This file has no such picture.' });
+      res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=86400' }); return res.end(png);
+    }
+    if (is('GET', 'printers', 'pieces')) return json(res, 200, await manager.pieces(id));
     if (is('GET', 'slices', 'guide')) return json(res, 200, await manager.sliceGuideOf(id));
     if (is('GET', 'files', 'layers')) return json(res, 200, await manager.layerIndex(id, Number(url.searchParams.get('plate')) || 1));
     if (is('GET', 'files', 'layer')) {
@@ -350,6 +356,11 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
     const person = session?.person || '';
     if (at('GET', '/api/makerworld')) { const r = await makerworld.search(Object.fromEntries(url.searchParams)); if (!Number(url.searchParams.get('page')) && !url.searchParams.get('quiet')) manager.noteSearch(person, 'search', url.searchParams.get('q')); return json(res, 200, r); }
     if (at('GET', '/api/makerworld/categories')) return json(res, 200, { list: await makerworld.categories() });
+    if (at('GET', '/api/makerworld/following')) { const makers = manager.following(person); return json(res, 200, { makers, ...(makers.length ? await makerworld.newest(makers.map(x => x.id), url.searchParams.get('page') || 0) : { models: [], more: false }) }); }
+    if (is('GET', 'makerworld', 'reviews')) return json(res, 200, await makerworld.reviews(id, Object.fromEntries(url.searchParams)));
+    if (is('GET', 'makerworld', 'replies')) return json(res, 200, { list: await makerworld.replies(id, !!url.searchParams.get('rated')) });
+    if (is('GET', 'makerworld', 'maker')) return json(res, 200, { ...await makerworld.maker(id, url.searchParams.get('page') || 0), followed: manager.following(person).some(x => x.id === id) });
+    if (is('GET', 'makerworld', 'collection')) return json(res, 200, await makerworld.collection(id, url.searchParams.get('page') || 0));
     if (at('GET', '/api/foryou')) return json(res, 200, await manager.picksFor(person, url.searchParams.get('page') || 0, makerworld));
     // What to print next, from your colors and searches. Only this person's history is used and shown.
     if (at('GET', '/api/ideas')) return json(res, 200, { last: manager.lastIdeas(person), colors: manager.colorsOnHand(), history: manager.searchHistory(person).length });
@@ -656,6 +667,7 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
       if (at('POST', '/api/ai/tips')) { onlyHere(); manager.scout.setTips(b.on); return ok(); }
       if (at('POST', '/api/ideas')) return json(res, 200, await manager.suggestPrints(session?.person || '', { wish: b.wish, colors: Array.isArray(b.colors) ? b.colors.slice(0, 40).map(String) : [] }, makerworld));
       if (at('POST', '/api/foryou/model')) { manager.pickModel(session?.person || '', b); return ok(); }
+      if (at('POST', '/api/foryou/maker')) { manager.followMaker(session?.person || '', b); return ok(); }
       if (at('POST', '/api/foryou/topic')) { manager.pickTopic(session?.person || '', b); return ok(); }
       if (at('POST', '/api/ideas/forget')) { manager.forgetSearches(session?.person || ''); return ok(); }
       if (is('POST', 'printers', 'plate')) { onlyHere(); await manager.savePlate(id, !!b.other); return ok(); }

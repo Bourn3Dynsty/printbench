@@ -3,7 +3,6 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import zlib from 'node:zlib';
 import { Manager } from '../lib/manager.js';
 import { createApp } from '../server.js';
 import { Slicer } from '../lib/slice.js';
@@ -12,7 +11,7 @@ import { Launcher } from '../lib/launch.js';
 import { hookStl, planter3mf } from './shape.js';
 import { Tailscale, Autostart } from '../lib/access.js';
 import { videoClip, jpegs } from './camsim.js';
-import { bambuSim, u1Sim, make3mf, makeGcode, paths, FRAMES } from './sims.js';
+import { bambuSim, u1Sim, make3mf, makeGcode, drawPng, paths, FRAMES } from './sims.js';
 
 // The shops' pages are kept for a day, so starting the demo often doesn't ask them every time.
 const pages = path.join(os.tmpdir(), 'printbench-demo-pages');
@@ -30,16 +29,12 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'printbench-demo-'));
 for (const n of fs.readdirSync(os.tmpdir())) if (/^printbench-demo-\w{6}$/.test(n)) { const old = path.join(os.tmpdir(), n); try { if (Date.now() - fs.statSync(old).mtimeMs > 864e5) fs.rmSync(old, { recursive: true, force: true }); } catch { /* still in use */ } }
 
 /** A plain picture of a shaded ball, to stand in for a slicer preview. */
-function picture([r, g, b]) {
-  const n = 200, raw = Buffer.alloc((n * 4 + 1) * n);
-  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-    const dx = (x - 100) / 70, dy = (y - 100) / 70, d = dx * dx + dy * dy, o = y * (n * 4 + 1) + 1 + x * 4;
-    if (d < 1) { const l = Math.max(0.25, (Math.sqrt(1 - d) - dx * 0.5 - dy * 0.6) / 1.3); raw.set([r * l, g * l, b * l, 255].map(v => Math.min(255, v)), o); }
-  }
-  const chunk = (t, d) => { const c = Buffer.concat([Buffer.from(t), d]), l = Buffer.alloc(4), k = Buffer.alloc(4); l.writeUInt32BE(d.length); k.writeUInt32BE(zlib.crc32(c)); return Buffer.concat([l, c, k]); };
-  const head = Buffer.alloc(13); head.writeUInt32BE(n); head.writeUInt32BE(n, 4); head.set([8, 6], 8);
-  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
-}
+const picture = ([r, g, b]) => drawPng(200, (x, y) => {
+  const dx = (x - 100) / 70, dy = (y - 100) / 70, q = dx * dx + dy * dy; if (q >= 1) return null;
+  const l = Math.max(0.25, (Math.sqrt(1 - q) - dx * 0.5 - dy * 0.6) / 1.3); return [r * l, g * l, b * l].map(v => Math.min(255, v));
+});
+/** A plate from above with round parts on it, and the same with a color for each: [number, x, y, radius]. */
+const discs = list => { const on = (x, y) => list.find(([, a, b, s]) => (x - a) ** 2 + (y - b) ** 2 < s * s); return { top: drawPng(512, (x, y) => (on(x, y) ? [60, 130, 220] : null)), pick: drawPng(512, (x, y) => { const o = on(x, y); return o ? [o[0] % 256, o[0] >> 8, 0] : null; }) }; };
 
 const clip = await videoClip();
 const sims = {}, dataDir = path.join(dir, 'data');
@@ -92,7 +87,7 @@ ids.x1c2 = m.savePrinter({ model: 'x1c', name: 'X1 Carbon 2', host: '127.0.0.1',
 for (const [k, tags] of [['u1', ['Garage']], ['x1c', ['Garage', '0.4 mm']], ['x1c2', ['Office', '0.4 mm']], ['h3c', ['Office']]]) m.setTags(ids[k], tags);
 const add = async (name, make) => { const t = path.join(dir, 'tmp'); await make(t); return m.addFile(t, name); };
 const a = await add('Cable clip set.gcode.3mf', t => make3mf(t, { gcode: paths({ tools: [0, 2], layers: 120 }), thumb: picture([31, 111, 235]), plates: [{ filaments: [{ id: 1, type: 'PLA', color: '#1F6FEB', g: 20 }, { id: 3, type: 'PETG', color: '#E4572E', g: 10 }],
-  objects: [[11, 'Clip, large'], [12, 'Clip, small'], [13, 'Clip, small']] }] }));
+  objects: [[11, 'Clip, large'], [12, 'Clip, small'], [13, 'Clip, small']], ...discs([[11, 200, 230, 70], [12, 340, 190, 26], [13, 330, 300, 12]]) }] }));
 const b = await add('Dragon, articulated.gcode', t => makeGcode(t, { gcode: paths({ layers: 90, cx: 135, cy: 135, r: 45, tools: [0, 2], turns: 1.4 }), thumb: picture([245, 124, 0]) }));
 const c = await add('Planter, nine color.gcode.3mf', t => make3mf(t, { model: 'Bambu Lab H3C', gcode: paths({ layers: 140, cx: 160, cy: 160, r: 60 }), thumb: picture([67, 160, 71]) }));
 // A few files that are on the printers already.
@@ -230,6 +225,7 @@ setInterval(() => {
     }
   }
   const ps = u1.objects.print_stats;
+  if (!u1.objects.exclude_object.objects.length) u1.objects.exclude_object.objects = [['HEAD', 100, 150, 30], ['WING_L', 60, 90, 18], ['WING_R', 150, 90, 18]].map(([name, x, y, r]) => ({ name, center: [x, y], polygon: Array.from({ length: 7 }, (_, n) => [x + r * Math.cos(n), y + r * Math.sin(n)]) }));
   if (ps.state === 'printing') {
     const f = u1.objects.virtual_sdcard.progress = Math.min(1, u1.objects.virtual_sdcard.progress + 0.01);
     u1.objects.display_status.progress = f;

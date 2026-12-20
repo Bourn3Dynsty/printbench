@@ -100,7 +100,7 @@ export function alertCard(st, sub, reload) {
   });
   const hours = [...Array(24)].map((_, i) => [i, new Date(2000, 0, 1, i).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })]);
   const hour = (name, label) => field(label, select(name, hours, quiet[name], { onchange: e => save(kinds, { ...options, quiet: { ...quiet, [name]: +e.target.value, tz } }).then(reload, x => { toast(x.message); reload(); }) }));
-  return card(title, native && kinds.includes('problem') && h('p', { class: 'dim small' }, 'You also hear about it when Print Bench itself stops answering for a few minutes during a print.'), [...KINDS, ...(boss ? [['ask', 'Someone asks for a print']] : [])].map(box),
+  return card(title, native === 'android' && h('p', { class: 'dim small' }, 'While something prints, a bar among your notifications follows it until it is done, with a button to pause. Swipe it away to hide it for that print, or turn off "Running prints" in Android\'s settings.'), native && kinds.includes('problem') && h('p', { class: 'dim small' }, 'You also hear about it when Print Bench itself stops answering for a few minutes during a print.'), [...KINDS, ...(boss ? [['ask', 'Someone asks for a print']] : [])].map(box),
     printers.length > 1 && [h('h3', null, 'From'), printers.map(pick)],
     h('h3', null, 'At night'), tick(!!quiet, 'Quiet hours: only problems make a sound', on => save(kinds, { ...options, quiet: on ? { from: 22, to: 7, tz } : null })), quiet && h('div', { class: 'pair' }, hour('from', 'From'), hour('to', 'Until')),
     h('div', { class: 'row' }, h('button', { onclick: act(() => api('POST', '/api/alerts/test', native ? { app: true } : { endpoint: sub.endpoint }), true) }, 'Send a test'),
