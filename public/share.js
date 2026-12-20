@@ -9,7 +9,7 @@ import { printFromLink } from './sites.js';
 
 export const WORLD = /makerworld\.com\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?models\/(\d{1,12})/i;
 
-/** Uploads one file the way the Add files button does, and returns what Print Bench made of it. */
+/** Uploads one file the way other apps' files come in, and returns what Print Bench made of it. */
 export const upload = (file, name) => api('POST', `/api/files?name=${encodeURIComponent(name)}`, file);
 
 /** The app on Windows or Android sent a file, or was given a link by another app. */

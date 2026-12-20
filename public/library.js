@@ -60,7 +60,7 @@ export function filesPage() {
     desktops.filter(d => d.bad.length).map(d => h('div', { class: 'note' }, h('p', null, `Some files in the Print Bench folder on ${d.name} need a look:`), h('ul', null, d.bad.map(b => h('li', null, `${b.name}: ${b.why}`))))),
     h('div', { class: 'tools' }, find('Search files', files.q, v => { files.q = v; draw(); }), select('sort', [['new', 'Newest first'], ['name', 'By name']], files.sort, { 'aria-label': 'Order', onchange: e => { files.sort = e.target.value; draw(); } }), !asks() && shelf().length > 1 && h('button', { class: 'with', onclick: cleanupDialog }, icon('trash'), hasCopies() ? 'Clean up copies' : 'Clean up')),
     h('div', { class: 'path' }, files.folder === null ? h('b', null, 'Your files') : [h('button', { class: 'link', onclick: () => { files.folder = null; app.render(true); } }, 'Your files'), icon('right'), h('b', null, files.folder)]), top, grid,
-    h('div', { class: 'drop' }, h('p', null, 'Drop sliced files or models anywhere on this page'), h('p', { class: 'dim small' }, 'Bambu printers need .gcode.3mf, the Snapmaker U1 needs .gcode. ', app.me.admin && h('button', { class: 'link', onclick: () => app.go('setup') }, 'Send them straight from your slicer')))].flat().filter(Boolean);
+    h('div', { class: 'drop' }, h('p', null, 'Drop files, folders or ZIP files anywhere, or ', h('button', { class: 'link', onclick: () => import('./bring.js').then(m => m.importDialog()) }, 'choose them')), h('p', { class: 'dim small' }, 'Bambu printers need .gcode.3mf, the Snapmaker U1 needs .gcode. ', app.me.admin && h('button', { class: 'link', onclick: () => app.go('setup') }, 'Send them straight from your slicer')))].flat().filter(Boolean);
 }
 
 // ---- history

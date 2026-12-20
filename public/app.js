@@ -13,6 +13,7 @@ import { shopPage, shopKey, needCount } from './buy.js';
 import { filamentPage, filamentKey } from './filament.js';
 import { loadSlicers } from './programs.js';
 import { takeShared, fromApp } from './share.js';
+import { bring, dropped, importDialog } from './bring.js';
 import { printArrived } from './bambu.js';
 import './menu.js';
 import { native, tell, onShare, listenForAlerts, openSite } from './native.js';
@@ -31,7 +32,7 @@ import { statsPage, loadStats } from './stats.js';
 import { loadSetup, signInForm } from './setup.js';
 import { checkKey, checkPage } from './checkup.js';
 
-const picker = $('#picker'), main = $('main'), bar = $('#bar');
+const main = $('main'), bar = $('#bar');
 let tab = 'printers', only = 0, scanned = 0, part = 0; // only is the printer whose own page is open, scanned a spool from its label
 let shared = false; // something was shared to Print Bench from another app
 const readHash = () => { const [t, id] = location.hash.slice(1).split('/'); if (t === 'shared') { shared = true; history.replaceState(null, '', '#files'); return readHash(); } if (t === 'printer') { tab = t; only = +id || 0; } else if (t === 'spool') { tab = 'filament'; only = 0; scanned = +id || 0; } else if (t === 'check') { tab = t; only = +id || 0; } else if (t === 'project') { tab = 'projects'; only = +id || 0; } else if (t === 'part') { tab = 'history'; only = 0; part = +id || 0; } else if (t === 'queue' && id === 'day') { tab = t; only = 0; showAs('day'); } else { tab = Object.hasOwn(PAGES, t) ? t : startPage(Object.keys(PAGES)); only = 0; } };
@@ -52,7 +53,7 @@ const PAGES = {
   cameras: { label: 'Cameras', items: () => app.data.printers.map(p => ({ id: p.id, key: JSON.stringify([p.name, p.is_out, p.status.online, p.status.state, p.status.working, p.status.doing, p.status.progress, p.status.light]), draw: () => cameraCard(p) })), wrap: () => 'cams', empty: firstPrinter },
   queue: { label: 'Queue', badge: () => (runs() ? openAsks().length : 0) + app.data.waiting.reduce((a, w) => a + w.copies, 0) + app.data.jobs.filter(j => j.status === 'queued').length, key: queueKey, page: queuePage },
   projects: { label: 'Projects', add: ['New project', () => projectDialog()], key: projectsKey, page: () => projectsPage(only) },
-  files: { label: 'Files', add: ['Add files', () => picker.click()], key: () => [app.data.designs, new Set(app.data.printers.map(p => p.model)).size, app.data.files, app.data.shapes, app.data.recipes.length > 0, app.data.inbox, app.data.downloads, app.data.desktops.map(d => ({ ...d, seen: 0 }))], page: filesPage },
+  files: { label: 'Files', add: ['Import', importDialog], key: () => [app.data.designs, new Set(app.data.printers.map(p => p.model)).size, app.data.files, app.data.shapes, app.data.recipes.length > 0, app.data.inbox, app.data.downloads, app.data.desktops.map(d => ({ ...d, seen: 0 }))], page: filesPage },
   filament: { label: 'Filament', add: ['Add spool', () => spoolDialog(app.data)], key: filamentKey, page: filamentPage },
   shop: { label: 'Shop', badge: needCount, key: shopKey, page: shopPage },
   history: { label: 'History', key: () => [app.data.history, app.data.files.length, app.data.prefs], page: historyPage },
@@ -115,7 +116,7 @@ function drawBadges() {
 let headKey = '';
 /** Everything the search box can do besides finding things. */
 const extras = () => [...Object.entries(PAGES).filter(([k]) => k !== 'care' || app.data.printers.length).map(([k, p]) => ({ pic: k === 'wall' ? 'full' : k, name: p.label, note: 'Page', go: k })),
-  { pic: 'plus', name: 'Add files', note: 'Action', run: () => picker.click() }, { pic: 'plus', name: 'New project', note: 'Action', run: () => projectDialog() }, { pic: 'plus', name: 'Add spool', note: 'Action', run: () => spoolDialog(app.data) },
+  { pic: 'plus', name: 'Import files', note: 'Action', run: importDialog }, { pic: 'plus', name: 'New project', note: 'Action', run: () => projectDialog() }, { pic: 'plus', name: 'Add spool', note: 'Action', run: () => spoolDialog(app.data) },
   app.data.printers.length > 1 && { pic: 'all', name: 'Control all printers', note: 'Action', run: allDialog }, { pic: 'more', name: 'Keyboard shortcuts', note: 'Help', run: () => keysDialog() }].filter(Boolean);
 const search = () => searchDialog(extras(), { file: f => queueDialog(f), job: j => jobDialog(j) });
 addEventListener('keydown', e => {
@@ -127,7 +128,7 @@ addEventListener('keydown', e => {
   const pages = menuPages();
   if (/^[1-9]$/.test(e.key) && pages[+e.key - 1]) { e.preventDefault(); app.go(pages[+e.key - 1][0]); }
   else if (e.key === '?') { e.preventDefault(); keysDialog(); }
-  else if (e.key === 'u' && app.me.role !== 'viewer') { e.preventDefault(); picker.click(); }
+  else if (e.key === 'u' && app.me.role !== 'viewer') { e.preventDefault(); importDialog(); }
   else if (e.key === ',') { e.preventDefault(); app.go('setup'); }
   else if (tab === 'printer' && app.data.printers.length > 1 && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
     const all = app.data.printers, at = all.findIndex(p => p.id === only), to = all[(at + (e.key === 'ArrowLeft' ? -1 : 1) + all.length) % all.length];
@@ -141,7 +142,7 @@ function keysDialog() {
   show('Keyboard shortcuts', h('div', { class: 'tablewrap' }, h('table', { class: 'keys' }, h('tbody', null,
     k(['Ctrl K', '/'], 'Search, and jump anywhere'), k(['?'], 'These shortcuts'),
     menuPages().map(([, p], i) => k([String(i + 1)], p.label)),
-    k([','], 'Settings'), k(['u'], 'Add files'), k(['['], 'Menu wide or narrow'), k(['← →'], 'Previous or next printer, on a printer\'s page'), k(['Esc'], 'Close a window')))),
+    k([','], 'Settings'), k(['u'], 'Import files'), k(['['], 'Menu wide or narrow'), k(['← →'], 'Previous or next printer, on a printer\'s page'), k(['Esc'], 'Close a window')))),
   h('button', { class: 'primary', onclick: () => dialog.close() }, 'Close'));
 }
 let baseTitle = 'Print Bench';
@@ -226,26 +227,17 @@ addEventListener('pointerdown', () => { held = true; });
 for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, () => setTimeout(() => { held = false; render(); }, 50));
 addEventListener('focusout', () => setTimeout(render, 0));
 
-// ---- adding files
-async function addFiles(list, printer) {
-  if (!app.data) return;
-  const into = tab === 'files' ? files.folder : null;
-  let n = 0, last, same = [];
-  for (const f of list) {
-    toast(`Adding ${f.name}…`);
-    try { last = await api('POST', `/api/files?name=${encodeURIComponent(f.name)}${into ? `&folder=${encodeURIComponent(into)}` : ''}`, f); n++; if (last.same) same.push(`${f.name} is the same file as ${last.same.name}${last.same.folder ? ` in ${last.same.folder}` : ''}, which was already in Files.`); } catch (e) { toast(`${f.name}: ${e.message}`); return; }
-  }
-  if (n) { toast(same.length ? same.join(' ') : n === 1 ? 'File added' : `${n} files added`); files.kind = last.shape ? 'models' : 'sliced'; files.folder = into; files.q = ''; if (!printer) app.go('files'); }
-  if (printer && last) return printArrived(last, 'print', printer);
-  if (n === 1 && list.length === 1 && runs() && matchMedia('(max-width: 760px)').matches) printArrived(last); // on a phone, straight on to printing, like Bambu Handy
-}
-picker.addEventListener('change', () => { addFiles([...picker.files]); picker.value = ''; });
+// ---- adding files (bring.js sends them)
 // One file dropped on a printer goes on to printing there. Anywhere else, files are only added.
 let over = null;
 const aim = el => { if (over === el) return; over?.classList.remove('aimed'); over = el; over?.classList.add('aimed'); };
-addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('dragging'); aim(runs() && app.data && e.target.closest?.('[data-printer]') || null); });
+addEventListener('dragover', e => { e.preventDefault(); if (!e.dataTransfer.types.includes('Files')) return; document.body.classList.add('dragging'); aim(runs() && app.data && e.target.closest?.('[data-printer]') || null); });
 addEventListener('dragleave', e => { if (!e.relatedTarget) { document.body.classList.remove('dragging'); aim(null); } });
-addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('dragging'); const on = +over?.dataset.printer; aim(null); const list = [...e.dataTransfer.files]; if (list.length) addFiles(list, list.length === 1 ? app.data?.printers.find(p => p.id === on) : null); });
+addEventListener('drop', e => {
+  e.preventDefault(); document.body.classList.remove('dragging'); const on = +over?.dataset.printer; aim(null);
+  if (!e.dataTransfer.types.includes('Files')) return;
+  dropped(e.dataTransfer).then(what => bring(what, { folder: tab === 'files' && files.folder || '', printer: app.data?.printers.find(p => p.id === on) }));
+});
 
 // ---- signing in and staying connected
 let events, retry, heard = false;

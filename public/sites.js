@@ -7,7 +7,7 @@ import { openModel } from './world.js';
 
 const away = { target: '_blank', rel: 'noopener noreferrer' };
 const size = n => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} kB`);
-const BRING = 'Download the file there, then add it here: on a phone, Share it and choose Print Bench; on a computer, drop it on Files or press Add files. A sliced file opens the print sheet, a model the slicer.';
+const BRING = 'Download the file there, then add it here: on a phone, Share it and choose Print Bench; on a computer, drop it on any page or press Import under Files. A sliced file opens the print sheet, a model the slicer.';
 
 export async function printFromLink(link) {
   show('Opening the link', h('p', { role: 'status' }, h('progress', { 'aria-label': 'Working' }), ' Looking at the link, and fetching the file if it is one…'));

@@ -28,7 +28,7 @@ The setup it is made for: **the server** runs Print Bench day and night and look
 - **AI help with printer errors:** beside each printer alert (for example *AMS B slot 4 feed resistance is too high*), press *Ask the AI what to do*. Claude gets what Print Bench knows around it: the slot and the spool in it (brand, how full, tagged or a refill, when it was dried), the AMS humidity, the other slots, the maintenance you logged, how often this error came before and what was printing. It reads Bambu's wiki, Bambu's forum and Reddit for what fixed it for others. You get what the printer really measured, what to do right now and whether the print can be resumed, the likely causes for your printer, steps in order with how to tell each worked, how to keep it away, and the pages it read. Answers are kept for a month per error and printer model, so opening one again costs nothing; add what you tried and press *Ask again* for a fresh look. With *AI tips* on, a new error is looked at by itself and the first steps come as an alert (at most 10 a day). Needs the Anthropic API key under Shop → Deals; each answer costs a few cents.
 - **Polymaker (or Bambu Lab) filament on Amazon:** open the product under Shop → Filament. Under *On Amazon*, press *Find it on Amazon*, copy the product's link (Share → Copy link works in the Amazon app too, a.co links included) and press *Paste its Amazon link*. It is saved with the right maker, color and size and goes on the list from Amazon. From then on that product shows *Add from Amazon*, *Buy again* on a spool of it goes to Amazon, and *Order everything* puts it in your Amazon cart with the rest.
 - **Share to Print Bench (Android):** add Print Bench to the home screen, then use the phone's Share button on a 3MF, G-code or STL file (Files app, Downloads, a chat) or on a MakerWorld model (MakerWorld app or browser) and choose Print Bench. A sliced file opens the print sheet, a model opens the slicer with *Print when it is sliced* on, and a MakerWorld link opens its print profiles. iPhones don't let web apps receive shares yet: use Add files there.
-- **Add files on a phone** goes on to the print sheet (or the slicer for a model) by itself.
+- **Import on a phone** goes on to the print sheet (or the slicer for a model) by itself.
 - **Print again** in History opens the print sheet for the same plate; **Queue again** puts it in the queue. Prints started from the slicer or the printer are matched to a file of the same name.
 - **MakerWorld print profiles:** in Files, Find models, open a model and press **Print** next to a print profile made for your printer. Print Bench fetches it with your Bambu Lab sign-in (Settings, Bambu Lab account), the way Bambu Handy does, saves it under Files in the folder MakerWorld, and opens the print sheet. A profile that is not sliced yet goes through the slicer first. **Save** only puts it in Files (choose another folder above the list), **Save all** fetches every profile one after the other, and a profile already in Files shows *In Files* and is never fetched twice; a model then has **Open in slicer**. **Recent from MakerWorld** at the top of Find models lists the last ten, with links to Files, your slicer and the model's page. A link with `#profileId-…` puts that profile at the top. Print Bench first asks for the file the way Bambu Handy does, and falls back to the older download address. If Bambu Lab asks to check that you are not a robot, which only a browser can answer, download the file on MakerWorld meanwhile; it usually clears within a few hours. The sign-in lasts about 90 days; when it runs out, the model's page says so and offers to sign in again. Your password goes to Bambu Lab once and is never kept; only the sign-in Bambu Lab returns is kept, in the data folder.
 
@@ -203,6 +203,10 @@ Slicing was tried with both real slicers for all four printers, with single mode
 
 **Recipes:** choose everything in the slicing window once and press **Save as recipe**. From then on one press on a model slices it that way and puts it in that printer's queue, in the shared queue, or only in Files.
 
+**Projects with several plates:** the slicing window shows every plate with its picture, name and number of parts. Tap one, or several, or **All or one**. Each plate is sliced by itself into a file with the plate's number in its name, and **Add all to the queue** queues them together. Only the chosen plate is handed to the slicer, so the other plates and the size of the bed they were made for don't matter. What you switched off in the slicer stays out. Tried with both real slicers on projects of 11, 13 and 16 plates.
+
+Large models work too: a painted bust can be hundreds of megabytes once unpacked. Up to 4 million triangles can be shown and arranged; larger ones can still be sliced.
+
 ### See the model in 3D
 
 The slicing window shows the model on the plate of the printer you picked, in the colors of the spools you picked, and follows the size and the number of copies. It says how large the model is, and when it is larger than the plate or the copies don't all fit. The slicer decides where each copy ends up. Drag to turn it, scroll or pinch to zoom, right-drag to move it.
@@ -364,6 +368,15 @@ Under **Settings**, choose **Add a slicer**. You get an address and a key to pas
 **The file still has to be sliced for your printer.** Bambu printers need `.gcode.3mf` and the U1 needs `.gcode`. Print Bench refuses files that name another printer, and asks when a file doesn't say.
 
 **Not yet tried with the real slicers.** The connection was written from the source code of OrcaSlicer, PrusaSlicer and the Cura add-on, and tested with imitated uploads.
+
+### Bring files in from your computer
+
+- **Drop** files, whole folders or ZIP files on any page, or press **Import** under **Files** (or the U key) to choose them. You can also copy files in File Explorer and press Ctrl+V on a page, or paste a link.
+- A list in the corner shows how far each file is, while you go on working. One file that fails doesn't stop the others, and **Try again** sends it once more.
+- A dropped folder or ZIP file becomes a folder in Print Bench, unless you are in a folder or type one. Models and sliced files in it come in, everything else is left out. A ZIP can hold up to 300 of them.
+- A file you already have is not added twice. Each file can be up to 2 GB.
+- One file dropped on a printer's card goes on to printing there.
+- To have new models arrive by themselves, connect your PC under **Settings**, **Your desktop**: it can watch your Downloads, your Windows desktop or any folder.
 
 ### The watched folder
 

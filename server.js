@@ -385,6 +385,11 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
     if (at('GET', '/api/people')) { onlyHere(); return json(res, 200, { people: access.people() }); }
     if (at('GET', '/api/slice')) return json(res, 200, await manager.sliceOffer(url.searchParams.get('model'), url.searchParams.get('nozzle') || '0.4'));
     if (is('GET', 'shapes', 'slice')) return json(res, 200, await manager.sliceLook(id));
+    if (is('GET', 'shapes', 'plate')) { // the slicer's picture of one plate
+      const png = await manager.platePicture(id, Math.max(1, Math.min(60, parseInt(url.searchParams.get('n')) || 1)));
+      if (!png) return json(res, 404, { error: 'There is no picture of that plate.' });
+      res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=86400' }); return res.end(png);
+    }
     if (at('GET', '/api/brief')) return json(res, 200, { now: manager.briefly() });
     if (at('GET', '/api/cleanup')) return json(res, 200, manager.cleanupList());
     if (at('GET', '/api/business')) return json(res, 200, manager.business());
@@ -455,7 +460,7 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
     if (at('POST', '/api/files')) {
       const tmp = path.join(manager.dir, 'files', `upload-${randomUUID()}`);
       try { await pipeline(req, upTo(MAX_UPLOAD), fs.createWriteStream(tmp)); } catch (e) { fs.rmSync(tmp, { force: true }); throw e; }
-      return json(res, 200, await manager.addAny(tmp, url.searchParams.get('name'), url.searchParams.get('folder')));
+      return json(res, 200, await manager[url.searchParams.get('import') ? 'takeFile' : 'addAny'](tmp, url.searchParams.get('name'), url.searchParams.get('folder')));
     }
     if (is('POST', 'printers', 'update-file')) {
       onlyHere();
@@ -536,7 +541,7 @@ export function createApp(manager, { remotePort = 8486, tailscale = new Tailscal
       if (is('POST', 'jobs', 'plan')) { await manager.checkNozzles(id, b); manager.planJob(id, b); who(); return ok(); }
       if (is('POST', 'jobs', 'unplan')) { manager.unplanJob(id); return ok(); }
       if (is('POST', 'shapes')) { manager.editShape(id, b); return ok(); }
-      if (is('POST', 'shapes', 'slice')) return json(res, 200, { id: await manager.startSlice(id, b) });
+      if (is('POST', 'shapes', 'slice')) { if (Array.isArray(b.plates)) return json(res, 200, { ids: await manager.startSlices(id, b) }); return json(res, 200, { id: await manager.startSlice(id, b) }); }
       if (is('POST', 'shapes', 'recipe')) return json(res, 200, { id: await manager.runRecipe(Number(b.recipe), id, Number.isInteger(b.plate) ? b.plate : 1) });
       if (at('POST', '/api/recipes')) { manager.saveRecipe(b); return ok(); }
       if (is('POST', 'shapes', 'open') && b.desktop) return json(res, 200, { name: await manager.openOnDesktop(Number(b.desktop), id, b.with) });

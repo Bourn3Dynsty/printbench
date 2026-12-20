@@ -35,6 +35,17 @@ export async function sliceDialog(s, printerId, then = 'print', laid = null) {
   const first = list.find(p => p.id === printerId) || list.find(p => p.id === was.printerId) || list.find(p => isFree(p.status)) || list[0];
   const where = select('printerId', list.map(p => [p.id, p.name]), first.id), nozzle = select('nozzle', [['0.4', '0.4 mm']], '0.4'), quality = h('select', { name: 'quality', required: true }), box = h('div', { class: 'stack' }), by = h('p', { class: 'dim small' });
   const shape = !laid && canArrange(s) ? modelView(s, { area: PLATES[first.model], small: true, ...(look.colors.length && { colors: look.colors.map(c => c.color) }) }) : null;
+  // A project with several plates: tap the ones to slice. The last one tapped is the one in the picture.
+  const plates = look.list || [], on = new Set([plates.find(p => p.parts)?.n || 1]), many = !laid && plates.length > 1, called = p => `Plate ${p.n}${p.name ? `: ${p.name}` : ''}`, picked = h('small', { role: 'status' });
+  let chose = false;
+  const tiles = !many ? [] : plates.map(p => h('button', { type: 'button', class: 'platetile', disabled: !p.parts, title: called(p), onclick: () => {
+    if (!chose) on.clear(); // the first tap picks, the next ones add
+    chose = true;
+    if (!on.has(p.n)) on.add(p.n); else if (on.size > 1) on.delete(p.n); else return;
+    shape?.load([...on].at(-1)); told();
+  } }, p.picture ? h('img', { src: `/api/shapes/${s.id}/plate?n=${p.n}`, alt: '', loading: 'lazy' }) : h('span', { class: 'nopic' }, icon('layers')), h('b', { class: 'clip' }, called(p)), h('small', { class: 'dim' }, p.parts ? `${p.parts} ${p.parts === 1 ? 'part' : 'parts'}` : 'Empty')));
+  const allOrOne = () => { chose = true; const full = plates.filter(p => p.parts), every = on.size === full.length; on.clear(); for (const p of every ? full.slice(0, 1) : full) on.add(p.n); shape?.load([...on][0]); told(); };
+  const told = () => { tiles.forEach((t, i) => t.setAttribute('aria-pressed', String(on.has(plates[i].n)))); picked.textContent = on.size === 1 ? 'Tap more plates to slice them too.' : `${on.size} plates, sliced one after another into a file each.`; submit.textContent = on.size === 1 ? 'Slice' : `Slice ${on.size} plates`; };
   const tints = [], tint = (i, c) => { tints[i] = c; shape?.set({ colors: tints.map(x => x || '#808080') }); };
   let choices = null, turn = 0;
   const printer = () => app.data.printers.find(p => p.id === +where.value), sizeOf = p => { const n = [...new Set((p.status.hotends || []).map(x => String(x.size)))]; return n.length === 1 && ['0.2', '0.4', '0.6', '0.8'].includes(n[0]) ? n[0] : '0.4'; };
@@ -59,11 +70,11 @@ export async function sliceDialog(s, printerId, then = 'print', laid = null) {
     bring(); box.replaceChildren(...[...rows(), lessonsFor(s.name, printer().id)].filter(Boolean)); if (choices.area) shape?.set({ area: { ...choices.area, height: choices.area.height || PLATES[printer().model]?.height } }); by.textContent = `${choices.slicer} does the slicing on ${placed(choices.where)}, with its own settings for this printer.`; submit.disabled = false;
   };
   const { submit } = open(laid ? `Slice ${s.name} as laid out` : `Slice ${s.name}`, [shape?.el,
+    many && h('section', { class: 'stack', 'aria-label': 'Plates' }, h('div', { class: 'row between' }, h('h3', null, 'Plates'), h('button', { type: 'button', class: 'link', onclick: allOrOne }, 'All or one')), h('div', { class: 'platetiles' }, tiles), picked),
     h('div', { class: 'pair' }, field('Printer', where), field('Nozzle', nozzle)), field('Quality', quality), box,
     h('div', { class: 'pair' }, field('Supports', select('support', [['none', 'None'], ['tree', 'Tree'], ['normal', 'Normal']], 'none'), 'Needed under parts that hang in the air.'), field('Infill (%)', num('infill', was.infill ?? 15, 0, 100))),
     laid ? h('p', { class: 'dim small' }, `${laid.layout.length} ${laid.layout.length === 1 ? 'part' : 'parts'}, where you put ${laid.layout.length === 1 ? 'it' : 'them'} on the plate.`)
       : [h('div', { class: 'pair' }, field('Copies', num('copies', 1, 1, 50)), field('Size (%)', num('scale', 100, 10, 1000))), canArrange(s) && h('button', { type: 'button', class: 'link', onclick: () => import('./plate.js').then(m => { dialog.close(); m.plateEditor(s, { printerId: printer().id }); }) }, 'Or arrange the parts on the plate yourself')],
-    !laid && look.plates > 1 && field('Plate', select('plate', Array.from({ length: look.plates }, (_, i) => [i + 1, `Plate ${i + 1}`]), 1)),
     h('details', { class: 'stack' }, h('summary', null, 'More'), h('div', { class: 'pair' }, field('Walls', num('walls', was.walls ?? 2, 1, 10)), field('Brim', select('brim', [['auto', 'When needed'], ['none', 'None'], ['wide', 'Always']], 'auto'))),
       field('Build plate', select('bed', [['Textured PEI Plate', 'Textured PEI'], ['High Temp Plate', 'Smooth PEI or high temperature'], ['Cool Plate', 'Cool plate'], ['Engineering Plate', 'Engineering plate']], was.bed || 'Textured PEI Plate'), 'It sets the bed temperature, so pick the one that is on the printer.'),
       !laid && h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'turn' }), h('span', null, 'Turn the model so it needs the least support'))),
@@ -71,22 +82,24 @@ export async function sliceDialog(s, printerId, then = 'print', laid = null) {
     by,
   ], 'Slice', async d => {
     const b = chosen(d), p = printer();
-    const { id } = await api('POST', `/api/shapes/${s.id}/slice`, { ...b, ...(laid && { layout: laid.layout }) });
+    const { id, ids } = await api('POST', `/api/shapes/${s.id}/slice`, { ...b, ...(laid && { layout: laid.layout }), ...(many && on.size > 1 && { plates: [...on].sort((x, y) => x - y) }) });
     laid?.started();
     remember('last', { printerId: p.id, quality: b.quality, infill: b.infill, walls: b.walls, bed: b.bed, go: then === 'queue' ? was.go : !!d.get('go') });
-    setTimeout(() => waitDialog(id, s.name, d.get('go') ? then : false)); // once this dialog has closed
+    setTimeout(() => ids ? manyWait(ids, s.name) : waitDialog(id, s.name, d.get('go') ? then : false)); // once this dialog has closed
   }, !laid && h('button', { type: 'button', onclick: e => { const f = e.currentTarget.form; if (f.reportValidity() && choices) saveRecipe(chosen(new FormData(f))); } }, 'Save as recipe'));
   function chosen(d) {
     const p = printer(), slots = p.status.slots || [];
     const filaments = parts.map((c, i) => { const x = d.get(`slot${i}`) === '' ? null : slots.find(y => String(y.id) === d.get(`slot${i}`)); return { name: d.get(`kind${i}`), color: x?.color || c.color || '#808080', ...(x && { slot: x.id }) }; });
-    return { printerId: p.id, nozzle: d.get('nozzle'), quality: d.get('quality'), support: d.get('support'), infill: +d.get('infill'), copies: laid ? 1 : +d.get('copies'), scale: laid ? 100 : +d.get('scale'), walls: +d.get('walls'), brim: d.get('brim'), bed: d.get('bed'), turn: !!d.get('turn'), plate: laid?.plate || +(d.get('plate') || 1), filaments };
+    return { printerId: p.id, nozzle: d.get('nozzle'), quality: d.get('quality'), support: d.get('support'), infill: +d.get('infill'), copies: laid ? 1 : +d.get('copies'), scale: laid ? 100 : +d.get('scale'), walls: +d.get('walls'), brim: d.get('brim'), bed: d.get('bed'), turn: !!d.get('turn'), plate: laid?.plate || Math.min(...on), filaments };
   }
   // One of your own qualities brings its own infill, walls and supports along. They can still be changed.
   function bring() { const q = choices?.own?.qualities.find(x => x.name === quality.value), f = quality.form.elements; for (const [k, v] of Object.entries(q?.set || {})) if (v !== undefined) f[k].value = String(v); }
   quality.addEventListener('change', bring);
+  if (many) told();
+  if (many && !on.has(1)) shape?.load([...on][0]);
   if (shape) { // the picture follows what is chosen
     const form = dialog.querySelector('form');
-    form.addEventListener('input', e => { const v = +e.target.value; if (e.target.name === 'scale' && v >= 10 && v <= 1000) shape.set({ scale: v / 100 }); if (e.target.name === 'copies' && v >= 1 && v <= 50) shape.set({ copies: Math.round(v) }); if (e.target.name === 'plate') shape.load(v); });
+    form.addEventListener('input', e => { const v = +e.target.value; if (e.target.name === 'scale' && v >= 10 && v <= 1000) shape.set({ scale: v / 100 }); if (e.target.name === 'copies' && v >= 1 && v <= 50) shape.set({ copies: Math.round(v) }); });
     dialog.className = 'slicing two';
   }
   where.addEventListener('change', () => { if (PLATES[printer().model]) shape?.set({ area: PLATES[printer().model] }); const n = sizeOf(printer()); if (![...nozzle.options].some(o => o.value === n)) nozzle.append(h('option', { value: n }, `${n} mm`)); nozzle.value = n; load(); });
@@ -94,6 +107,25 @@ export async function sliceDialog(s, printerId, then = 'print', laid = null) {
   where.dispatchEvent(new Event('change'));
 }
 
+/** Several plates of one model: how far each is, then all of them to the queue at once. */
+function manyWait(ids, name) {
+  const jobs = () => ids.map(id => app.data.slices.find(x => x.id === id)), list = h('ul', { class: 'tapes' }), note = h('p', { class: 'dim small', role: 'status' });
+  const queue = h('button', { class: 'primary', disabled: true, onclick: act(async () => {
+    const done = jobs().map(j => j?.state === 'done' && app.data.files.find(x => x.id === j.fileId)).filter(Boolean);
+    for (const f of done) await api('POST', '/api/jobs', { fileId: f.id, plate: f.meta.plates[0].index, copies: 1, note: '' });
+    dialog.close(); toast(`${done.length} ${done.length === 1 ? 'plate' : 'plates'} added to the queue`); app.go('queue');
+  }) }, 'Add all to the queue');
+  show(`Slicing ${ids.length} plates`, h('div', { class: 'stack' }, h('p', { class: 'clip' }, name), list, note), h('button', { onclick: () => dialog.close() }, 'Close'), queue);
+  let was = '';
+  const tick = () => {
+    const now = jobs(), busy = now.filter(j => j?.state === 'busy'), key = JSON.stringify(now.map(j => [j?.state, j?.fixing, j?.error, app.data.files.some(f => f.id === j?.fileId)]));
+    if (key === was) return;
+    was = key;
+    list.replaceChildren(...now.map((j, i) => h('li', { class: 'row' }, h('div', { class: 'grow' }, h('p', null, `Plate ${j?.plate ?? i + 1}`), h('p', { class: j?.state === 'failed' ? 'due small' : 'dim small' }, !j ? 'Dismissed' : j.state === 'busy' ? (j === busy[0] ? sliceLine(j) : 'Waiting its turn') : j.state === 'done' ? 'Ready' : j.error)), j && j.state !== 'busy' && h('button', { onclick: () => waitDialog(j.id, j.name) }, j.state === 'done' ? 'Open' : 'Details'))));
+    note.textContent = busy.length ? 'You can close this. Each file shows up under Files as soon as it is ready.' : ''; queue.disabled = busy.length > 0 || !now.some(j => j?.state === 'done');
+  };
+  tick(); const timer = setInterval(() => { if (list.isConnected) tick(); else clearInterval(timer); }, 400);
+}
 /** Waits for the result, shows it, and offers to print it. Closing it doesn't stop the slicing. */
 export function waitDialog(id, name, go = false) {
   const box = h('div', { class: 'stack' }), job = () => app.data.slices.find(x => x.id === id), p = () => app.data.printers.find(x => x.id === job()?.printerId);
@@ -161,5 +193,5 @@ function fixView(j, then) {
 }
 /** What is being sliced, at the top of Files. */
 const sliceLine = s => (s.state === 'busy' ? s.fixing ? `${s.fixing}…` : `Slicing on ${placed(s.where)}${s.recipe ? `, with ${s.recipe}` : ''}…` : s.state === 'done' ? `Sliced for ${app.data.printers.find(p => p.id === s.printerId)?.name || 'your printer'}${s.fixed?.length ? `. Claude changed ${s.fixed.join(', ')}` : ''}` : s.error);
-export const sliceStrip = () => app.data.slices.length > 0 && h('section', { class: 'panel', 'aria-label': 'Slicing' }, h('ul', { class: 'tapes' }, app.data.slices.map(s => h('li', { class: 'row' }, h('div', { class: 'grow' }, h('p', { class: 'clip' }, s.name), h('p', { class: s.state === 'failed' ? 'due small' : 'dim small' }, sliceLine(s))),
+export const sliceStrip = () => app.data.slices.length > 0 && h('section', { class: 'panel', 'aria-label': 'Slicing' }, h('ul', { class: 'tapes' }, app.data.slices.map(s => h('li', { class: 'row' }, h('div', { class: 'grow' }, h('p', { class: 'clip' }, s.name, s.plate ? `, plate ${s.plate}` : ''), h('p', { class: s.state === 'failed' ? 'due small' : 'dim small' }, sliceLine(s))),
   s.state === 'failed' && h('button', { onclick: () => howTo(s) }, 'How to fix it'), s.state !== 'busy' && h('button', { onclick: () => waitDialog(s.id, s.name) }, s.state === 'done' ? 'Open' : 'Details'), s.state !== 'busy' && iconButton('close', `Dismiss ${s.name}`, () => api('DELETE', `/api/slices/${s.id}`).catch(e => toast(e.message)), { small: true })))));

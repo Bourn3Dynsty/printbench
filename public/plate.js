@@ -16,14 +16,14 @@ export async function plateEditor(s, { printerId } = {}) {
   if (!printers.length) return toast('Add a printer first.');
   const was = saved(`plate-${s.id}`) || {};
   let printer = printers.find(p => p.id === printerId) || printers.find(p => p.id === was.printerId) || printers.find(can) || printers[0];
-  let touched = false, plate = Math.min(plates, was.plate || 1), area = PLATES[printer.model] || PLATES.x1c, parts = [], items = [], chosen = null, flat = false, frame = 0;
+  let touched = false, plate = Math.min(plates, was.plate || look.list?.find(p => p.parts)?.n || 1), area = PLATES[printer.model] || PLATES.x1c, parts = [], items = [], chosen = null, flat = false, frame = 0;
 
   // ---- the page around it
   const canvas = h('canvas', { class: 'stage', 'aria-label': `${s.name} on the plate. Drag a part to move it.` });
   const note = h('p', { class: 'small', role: 'status' }), side = h('div', { class: 'side stack' }), list = h('ul', { class: 'parts' });
   const where = h('select', { 'aria-label': 'Printer', onchange: () => { printer = printers.find(p => p.id === +where.value); bed(); } }, printers.map(p => h('option', { value: p.id }, p.name)));
   where.value = printer.id;
-  const plateSel = plates > 1 && h('select', { 'aria-label': 'Plate', onchange: () => load(+plateSel.value) }, Array.from({ length: plates }, (_, i) => h('option', { value: i + 1 }, `Plate ${i + 1}`)));
+  const plateSel = plates > 1 && h('select', { 'aria-label': 'Plate', onchange: () => load(+plateSel.value) }, Array.from({ length: plates }, (_, i) => { const p = look.list?.[i]; return h('option', { value: i + 1, disabled: p?.parts === 0 }, `Plate ${i + 1}${p?.name ? `: ${p.name}` : ''}${p?.parts === 0 ? ' (empty)' : ''}`); }));
   if (plateSel) plateSel.value = plate;
   const slice = h('button', { class: 'primary', onclick: () => go() }, 'Slice');
   const dlg = h('dialog', { class: 'plateed', 'aria-label': `Arrange ${s.name}` },
