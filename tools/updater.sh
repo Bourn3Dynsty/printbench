@@ -35,16 +35,18 @@ remember() { printf '%s\n%s\n%s\n%s\n%s\n' "$1" "$2" "$FROM" "$TO" "$(date +%s)"
 recall() { [ -f "$KEPT" ] || return 1; STATE=$(sed -n 1p "$KEPT"); SAID=$(sed -n 2p "$KEPT"); FROM=$(sed -n 3p "$KEPT"); TO=$(sed -n 4p "$KEPT"); ENDED=$(sed -n 5p "$KEPT"); }
 finish() { remember "$1" "$2"; recall; look; tell "$STATE" "$SAID"; }
 
+# Asked inside the container. No dollar signs or backticks in it: the shell there would read them as its own.
+ASK='node -e "fetch(\"http://127.0.0.1:\" + (process.env.PORT || 8484) + \"/api/me\").then(r => r.ok ? console.log(require(\"/app/package.json\").version) : console.error(r.status))"'
 # Answers, with the version that was just built, twice in a row: one that starts and falls over doesn't count.
 answers() { # version
   n=0; good=0
   while [ "$n" -lt "${UPDATER_TRIES:-24}" ]; do
     n=$((n + 1)); sleep "$WAIT"
-    # shellcheck disable=SC2016
-    got=$(inside 'node -e "fetch(\`http://127.0.0.1:${process.env.PORT || 8484}/api/me\`).then(r => r.ok && console.log(require(\"/app/package.json\").version))"' | tr -d '\r\n ')
+    got=$(inside "$ASK" | tr -d '\r\n ')
     if [ -n "$got" ] && { [ -z "$1" ] || [ "$got" = "$1" ]; }; then good=$((good + 1)); else good=0; fi
     [ "$good" -ge 2 ] && return 0
   done
+  { echo 'The last question to the app, and what came back:'; docker compose exec -T "$SERVICE" sh -c "$ASK"; } >>"$LOG" 2>&1
   return 1
 }
 
@@ -92,7 +94,11 @@ every_minute() {
   mkdir "$LOCK" 2>/dev/null || return 0
   trap 'rmdir "$LOCK" 2>/dev/null' EXIT INT TERM
   ask=$(inside 'for w in update look; do if [ -f /data/update/$w ]; then rm -f /data/update/update /data/update/look; echo $w; break; fi; done' | tr -d '\r\n ')
-  STATE=idle; SAID=; FROM=; TO=; ENDED=; TROUBLE=; recall; look
+  STATE=idle; SAID=; FROM=; TO=; ENDED=; TROUBLE=; recall
+  # Updated by hand since: the last result is about another version.
+  left=$FROM; [ "$STATE" = done ] && left=$TO
+  if [ -n "$left" ] && [ "$left" != "$(version < package.json)" ]; then rm -f "$KEPT"; STATE=idle; SAID=; FROM=; TO=; ENDED=; fi
+  look
   if [ "$ask" = update ]; then update; return; fi
   if [ "$ask" = look ] || [ ! -f "$GITDIR/print-bench-looked" ] || [ -n "$(find "$GITDIR/print-bench-looked" -mmin +60 2>/dev/null)" ]; then
     if out=$(git fetch --quiet 2>&1); then : > "$GITDIR/print-bench-trouble"; else printf %s "$out" | oneline > "$GITDIR/print-bench-trouble"; fi

@@ -1,4 +1,5 @@
 // The guided printer check, updating the server, wasted filament and color order, drying in time, learning from failures.
+import http from 'node:http';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -87,9 +88,9 @@ const SH = ['C:/Program Files/Git/bin/sh.exe', '/bin/sh'].find(f => fs.existsSyn
 /** Docker for the script: "images" are files that hold a version, and the container answers with the one it was started from. */
 const DOCKER = `#!/bin/sh
 F="$FAKE"; echo "$*" >> "$F/log"
-fix() { printf %s "$1" | sed "s#/data/#$F/data/#g"; }
+fix() { printf %s "$1" | sed "s#/data/#$F/data/#g; s#/app/package.json#$F/app.json#g"; }
 case "$1 $2" in
-  "compose exec") for a; do c="$a"; done; [ -f "$F/up" ] || exit 1; case "$c" in node*) cat "$F/up" ;; *) sh -c "$(fix "$c")" ;; esac ;;
+  "compose exec") for a; do c="$a"; done; [ -f "$F/up" ] || exit 1; printf '{ "version": "%s" }' "$(cat "$F/up")" > "$F/app.json"; PORT=$(cat "$F/port") sh -c "$(fix "$c")" ;;
   "compose run") for a; do c="$a"; done; [ -f "$F/up" ] && exit 9; sh -c "$(fix "$c")" ;;
   "compose build") [ -f "$F/nobuild" ] && exit 1; sed -n 's/.*"version": "\\([^"]*\\)".*/\\1/p' package.json > "$F/img-print-bench" ;;
   "compose stop") rm -f "$F/up" ;;
@@ -109,6 +110,8 @@ async function server(name) {
   const release = async (v, text) => { fs.writeFileSync(`${dev}/package.json`, `{\n  "name": "x",\n  "version": "${v}"\n}\n`); await git(dev, 'add', '-A'); await git(dev, 'commit', '-qm', text); await git(dev, 'push', '-q', 'origin', 'main'); };
   await git(root, 'init', '-q', '--bare', '-b', 'main', 'hub'); await git(dev, 'init', '-q', '-b', 'main'); await git(dev, 'remote', 'add', 'origin', `${root}/hub`);
   await release('1.0.0', 'First'); await git(root, 'clone', '-q', 'hub', 'here'); fs.writeFileSync(`${F}/up`, '1.0.0\n'); fs.writeFileSync(`${F}/img-print-bench`, '1.0.0\n'); fs.writeFileSync(`${F}/data/printbench.db`, 'good data\n');
+  // The app itself: it answers while a version that works is up. The script's own question goes through a real shell and over real HTTP.
+  const web = http.createServer((q, r) => { r.statusCode = q.url === '/api/me' && fs.readFileSync(`${F}/up`, 'utf8').trim() ? 200 : 500; r.end('{}'); }); await new Promise(r => web.listen(0, '127.0.0.1', r)); web.unref(); fs.writeFileSync(`${F}/port`, String(web.address().port));
   const env = { ...process.env, FAKE: F, UPDATER_WAIT: '0', UPDATER_TRIES: '3', PATH: `${root}/bin${path.delimiter}${process.env.PATH}` };
   const minute = async want => { if (want) { fs.mkdirSync(`${F}/data/update`, { recursive: true }); fs.writeFileSync(`${F}/data/update/${want}`, ''); } await run(SH, [`${here}/tools/updater.sh`], { env, cwd: root }); return readStatus(fs.readFileSync(`${F}/data/update/status`, 'utf8')); };
   return { F, here, release, minute, version: () => JSON.parse(fs.readFileSync(`${here}/package.json`, 'utf8')).version, up: () => fs.readFileSync(`${F}/up`, 'utf8').trim(), data: n => fs.readFileSync(`${F}/data/${n}`, 'utf8') };
@@ -119,6 +122,10 @@ describe('the script on the server', { skip: !SH && 'needs sh', concurrency: tru
     await x.release('1.1.0', 'Cats & "dogs"'); assert.equal((await x.minute()).behind, 0); s = await x.minute('look'); assert.deepEqual([s.behind, s.next, s.news, x.version()], [1, '1.1.0', ['Cats & "dogs"'], '1.0.0'], 'only looked');
     s = await x.minute('update'); assert.deepEqual([s.state, s.from, s.to, s.behind, x.version(), x.up()], ['done', '1.0.0', '1.1.0', 0, '1.1.0', '1.1.0']); assert.equal(x.data('update/before/printbench.db'), 'good data\n'); assert.ok(!fs.existsSync(`${x.F}/data/update/update`));
     assert.equal((await x.minute()).state, 'done', 'the result stays to be read'); assert.ok(!fs.existsSync(`${x.here}/.git/print-bench-lock`));
+  });
+  test('what went wrong before is forgotten once the server was updated by hand', async () => {
+    const x = await server('srv4'); await x.release('1.2.0', 'Broken one'); fs.writeFileSync(`${x.F}/broken`, '1.2.0\n'); assert.equal((await x.minute('update')).state, 'back'); assert.equal((await x.minute()).state, 'back', 'it stays to be read');
+    await run('git', ['pull', '-q'], { cwd: x.here }); fs.writeFileSync(`${x.F}/up`, '1.2.0\n'); const s = await x.minute(); assert.deepEqual([s.state, s.said || ''], ['idle', '']); assert.equal((await x.minute()).state, 'idle');
   });
   test('goes back to the old version and data when the new one does not start', async () => {
     const x = await server('srv2'); await x.release('1.2.0', 'Broken one'); fs.writeFileSync(`${x.F}/broken`, '1.2.0\n'); const s = await x.minute('update');
