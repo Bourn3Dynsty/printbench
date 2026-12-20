@@ -25,7 +25,7 @@ export function errorHelpDialog(p, error) {
   const q = h('input', { type: 'text', maxlength: '300', placeholder: 'Optional: what you already tried, or what you see', 'aria-label': 'Question for the AI', onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); go.click(); } } });
   const ask = async again => {
     go.disabled = true; go.textContent = 'Looking… (up to two minutes)';
-    if (!out.firstChild || again) out.replaceChildren(h('p', { class: 'dim' }, 'The AI is reading what Print Bench knows about this printer, and Bambu\'s wiki, forum and Reddit.'));
+    if (!out.firstChild || again) out.replaceChildren(h('p', { class: 'dim' }, 'The AI is reading what Print Bench knows about this printer, and Bambu\'s wiki and forum.'));
     try { out.replaceChildren(helpView(await api('POST', `/api/printers/${p.id}/errorhelp`, { error, again, question: q.value }))); q.value = ''; }
     catch (e) { out.replaceChildren(h('p', { class: 'note' }, e.message)); toast(e.message); }
     go.disabled = false; go.textContent = 'Ask again';

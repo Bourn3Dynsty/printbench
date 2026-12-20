@@ -93,7 +93,7 @@ test('AI advice about a failed print, sent as an alert, and the daily price summ
 test('AI help with a printer error: the facts around it, kept for a month, and sent once by itself', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-fix-')), seen = [], answers = [];
   class APIError extends Error {}
-  class Anthropic { constructor(o) { this.o = o; this.beta = { messages: { create: async r => { seen.push(structuredClone(r)); return answers.shift(); } } }; } static APIError = APIError; static AuthenticationError = class extends APIError {}; static PermissionDeniedError = class extends APIError {}; static RateLimitError = class extends APIError {}; static BadRequestError = class extends APIError {}; }
+  class Anthropic { constructor(o) { this.o = o; this.beta = { messages: { create: async r => { seen.push(structuredClone(r)); const a = answers.shift(); if (a instanceof Error) throw a; return a; } } }; } static APIError = APIError; static AuthenticationError = class extends APIError {}; static PermissionDeniedError = class extends APIError {}; static RateLimitError = class extends APIError {}; static BadRequestError = class extends APIError {}; }
   const m = new Manager({ dataDir: dir, ai: { sdk: async () => ({ default: Anthropic }), env: {} } });
   t.after(() => { m.drivers.delete(7); m.close(); fs.rmSync(dir, { recursive: true, force: true }); });
   const alerts = []; m.on('alert', (...a) => alerts.push(a));
@@ -117,7 +117,7 @@ test('AI help with a printer error: the facts around it, kept for a month, and s
   answers.push({ stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 't1', name: 'report_help', input: help }], usage: { input_tokens: 5000, output_tokens: 900 } });
   await m.helpAfterError(7, error);
   assert.equal(seen.length, 2); const [r] = seen;
-  assert.equal(r.model, 'claude-opus-5-5'); assert.equal(r.fallbacks, 'default'); assert.deepEqual(r.tools[0].allowed_domains, ['wiki.bambulab.com', 'forum.bambulab.com', 'bambulab.com', 'reddit.com']);
+  assert.equal(r.model, 'claude-opus-5-5'); assert.equal(r.fallbacks, 'default'); assert.deepEqual(r.tools[0].allowed_domains, ['wiki.bambulab.com', 'forum.bambulab.com', 'bambulab.com'], 'not Reddit, which shuts out AI and gets the whole request turned down');
   assert.match(r.messages[0].content, /In slot B4/); assert.equal(seen[1].container, 'c9');
   assert.match(alerts.at(-1)[1], /What to do: AMS B slot 4 feed resistance/); assert.match(alerts.at(-1)[2], /Free the spool.*First try: Spin the spool by hand/);
   const kept = await m.helpWithError(7, error);
@@ -125,6 +125,16 @@ test('AI help with a printer error: the facts around it, kept for a month, and s
   assert.equal(kept.kept, true); assert.equal(seen.length, 2, 'kept, so not asked again');
   assert.deepEqual(kept.sources.map(s => s.title), ['Wiki'], 'only pages from the allowed sites');
   await assert.rejects(m.helpWithError(7, error, { again: true }), /just looked/);
+
+  // A site that closes itself to AI later: the same question again without it, and without the web when none is left.
+  const no = list => new Anthropic.BadRequestError(`400 The following domains are not accessible to our user agent: ['${list.join("', '")}']. Read more: https://support.anthropic.com/en/articles/1`);
+  const done = { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 't2', name: 'report_help', input: help }], usage: {} };
+  seen.length = 0; answers.push(no(['forum.bambulab.com']), done);
+  assert.equal((await m.helpWithError(7, 'Another error')).summary, help.summary);
+  assert.deepEqual(seen.map(x => x.tools[0].allowed_domains), [['wiki.bambulab.com', 'forum.bambulab.com', 'bambulab.com'], ['wiki.bambulab.com', 'bambulab.com']]);
+  seen.length = 0; answers.push(no(['wiki.bambulab.com', 'forum.bambulab.com', 'bambulab.com']), done);
+  await m.helpWithError(7, 'A third error'); assert.deepEqual(seen[1].tools.map(x => x.name), ['report_help']);
+  seen.length = 0; answers.push(new Anthropic.BadRequestError('400 something else')); await assert.rejects(m.helpWithError(7, 'A fourth error'), /answered with an error/); assert.equal(seen.length, 1, 'any other refusal is not tried again');
 });
 
 test('print ideas from your colors and MakerWorld searches, with real models for each', async t => {
