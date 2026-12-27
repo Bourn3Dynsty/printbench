@@ -4,7 +4,7 @@ import { app, iconButton, isFree } from './common.js';
 
 const size = n => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(n / 1e6))} MB`);
 const close = () => h('button', { onclick: () => dialog.close() }, 'Close');
-const stick = p => (p.model === 'x1c' ? 'memory card' : 'USB stick');
+const stick = p => app.data.models[p.model].store;
 
 // ---- timelapses on the printer
 export function tapesDialog(p) {

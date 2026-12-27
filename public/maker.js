@@ -4,7 +4,7 @@ import { app } from './common.js';
 import { STARTERS, build, carve, valuesOf, volume, DesignError } from './partkit.js';
 import { base64 } from './native.js';
 import { sliceDialog, canSlice } from './slicer.js';
-import { modelView, stage3d, putModel, PLATES } from './stage.js';
+import { modelView, stage3d, putModel, bedOfModel } from './stage.js';
 
 const ONE = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0], BLUE = '#3b82f6';
 const partOf = (d, v) => { const flat = Float32Array.from(carve(build(d, v).solids)); return [{ name: d.name, place: ONE, verts: flat, tris: Uint32Array.from({ length: flat.length / 3 }, (_, i) => i) }]; };
@@ -26,7 +26,7 @@ export function makerDialog(saved = null) {
     } catch (e) { if (!(e instanceof DesignError)) throw e; says.className = 'small due'; says.textContent = e.message; submit.disabled = true; }
   };
   const fill = () => {
-    if (!view) { const model = { name: design.name, parts: partOf(design, values) }; view = Object.assign(modelView(model, { area: PLATES[app.data.printers[0]?.model] || PLATES.x1c, small: true }), { model }); stage.replaceChildren(view.el); }
+    if (!view) { const model = { name: design.name, parts: partOf(design, values) }; view = Object.assign(modelView(model, { area: bedOfModel(app.data.printers[0]?.model) || USUAL, small: true }), { model }); stage.replaceChildren(view.el); }
     sizes.replaceChildren(h('h3', null, design.name), design.note && h('p', { class: 'dim small' }, design.note), ...design.sizes.map(s => {
       const step = Number.isInteger(s.value) && s.max - s.min > 20 ? '1' : '0.1', n = h('input', { type: 'number', min: String(s.min), max: String(s.max), step: 'any', value: String(values[s.id] ?? s.value), inputmode: 'decimal', 'aria-label': `${s.label}, number` }), r = h('input', { type: 'range', min: String(s.min), max: String(s.max), step, value: String(values[s.id] ?? s.value), 'aria-label': s.label });
       const set = (from, to) => { to.value = from.value; const v = +from.value; if (!(v >= s.min && v <= s.max)) return; values = { ...values, [s.id]: v }; clearTimeout(wait); wait = setTimeout(draw, 120); };

@@ -1,6 +1,6 @@
 // Your Bambu Lab account, for printing MakerWorld print profiles straight from Print Bench, as Bambu Handy does.
 import { h, api, act, open, field, show, dialog, toast } from './ui.js';
-import { app, icon, isFree } from './common.js';
+import { app, icon, isFree, fitsOn } from './common.js';
 import { printSheet, printNow, sliceDialog } from './slicer.js';
 import { queueDialog } from './jobs.js';
 
@@ -60,8 +60,7 @@ export async function printProfile(x, title, then = 'print') {
 }
 /** A sliced file for one printer: the print sheet when it is free, its queue when it is busy. */
 function printOn(f, p) {
-  const { models } = app.data, fits = f.name.toLowerCase().endsWith(models[p.model].ext) && (!f.meta.printerModel || f.meta.printerModel === models[p.model].name);
-  if (!fits) return toast(`${f.name} was added to Files, but it was sliced for ${f.meta.printerModel || 'another kind of printer'}, not for ${p.name}.`);
+  if (!fitsOn(f, p)) return toast(`${f.name} was added to Files, but it was sliced for ${f.meta.printerModel || 'another kind of printer'}, not for ${p.name}.`);
   return isFree(p.status) && f.meta.plates.length === 1 ? printNow(f, f.meta.plates[0].index, p) : queueDialog(f, { printer_id: p.id });
 }
 /** After a file was added: a sliced one opens the print sheet, a model the slicer, as soon as the page knows of it. */

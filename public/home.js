@@ -22,7 +22,7 @@ export function todo() {
     const s = p.status, mine = own(p), sent = mine.find(j => j.status === 'sent'), next = mine.find(j => j.status === 'queued'), full = s.state === 'finished';
     if (!s.online || p.is_out || !READY.includes(s.state) || s.working || mine.some(j => j.start_at)) continue;
     if (sent) list.push(['play', `Start ${sent.name} on the screen of ${p.name}`, `${full ? 'Take the finished print off first. ' : ''}The file is already on the printer.`, here(p)]);
-    else if (next) list.push(['play', s.noStick ? `Put a ${p.model === 'x1c' ? 'memory card' : 'USB stick'} in ${p.name}` : `Start ${next.name} on ${p.name}`, s.noStick ? `${next.name} is next, and the printer can only take files over the network with one.` : full ? 'Take the finished print off first.' : 'It is next in that queue.', here(p)]);
+    else if (next) list.push(['play', s.noStick ? `Put a ${app.data.models[p.model].store} in ${p.name}` : `Start ${next.name} on ${p.name}`, s.noStick ? `${next.name} is next, and the printer can only take files over the network with one.` : full ? 'Take the finished print off first.' : 'It is next in that queue.', here(p)]);
   }
   // Prints anyone could take: say who can start them, or what to load so that someone can.
   const taken = new Set(list.filter(x => x[0] === 'play').map(x => x[3])), load = new Map();

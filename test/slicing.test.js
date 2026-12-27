@@ -65,7 +65,7 @@ test('only listed choices reach the slicer, and a 3MF loses what could run or be
 });
 
 test('a model is sliced from the page, joins the files and can be printed', async () => {
-  await until(() => m.sliceHere, 'the slicers'); assert.deepEqual(m.snapshot().sliceModels, ['x1c', 'h2c', 'h3c']);
+  await until(() => m.sliceHere, 'the slicers'); assert.deepEqual(m.snapshot().sliceModels, ['x1c']); await assert.rejects(slicer.choices('p3c'), /does not know the P3C yet/);
   fs.writeFileSync(tmp('in'), hookStl()); const id = await m.addShape(tmp('in'), 'Wall hook.stl', 'Home');
   const c = (await call('GET', '/api/slice?model=x1c')).body; assert.deepEqual([c.slicer, c.nozzles, c.qualities.map(q => [q.label, q.usual]), c.filaments.map(f => [f.label, f.type, f.code])], ['Bambu Studio', ['0.4'], [['0.20mm Standard', true]], [['Bambu PLA Basic', 'PLA', 'GFA00']]]);
   assert.match((await call('GET', '/api/slice?model=u1')).body.error, /needs Snapmaker Orca/); assert.equal((await call('GET', '/api/slice?model=__proto__')).status, 400);

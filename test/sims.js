@@ -9,7 +9,7 @@ import FtpSrv from 'ftp-srv';
 import selfsigned from 'selfsigned';
 import yazl from 'yazl';
 import { WebSocketServer } from 'ws';
-import { cameraSim } from './camsim.js';
+import { cameraSim, jpegSim } from './camsim.js';
 import { merge } from '../lib/drivers/bambu.js';
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
@@ -49,6 +49,19 @@ FRAMES.h2c.device.nozzle = { tar_id: 16, info: [{ id: 0, diameter: 0.4, color_m:
 FRAMES.h3c.device.nozzle = { info: [...Array(9)].map((_, i) => ({ id: 16 + i, diameter: 0.4, temp: 25, color_m: ['E53935FF', 'FB8C00FF', 'FDD835FF', '43A047FF', '1E88E5FF', '212121FF', 'FAFAFAFF', '00000000', '00000000'][i], type: 'HS01' })) };
 Object.assign(FRAMES.h2c, { stat: '46258008' });
 
+/** What the other models report. Those of the first generation speak like the X1C, the newer ones like the H2 series with what they have. */
+const clone = (from, more) => ({ ...structuredClone(from), gcode_state: 'IDLE', subtask_name: '', mc_percent: 0, mc_remaining_time: 0, layer_num: 0, mapping: [], ...more });
+const spools = (ids, info) => ids.map(id => ({ id: String(id), info, tray: [tray(0, 'PLA', '1F6FEB'), tray(1, 'PETG', 'E4572E'), tray(2, 'PLA', 'FDD835'), { id: '3' }] }));
+FRAMES.x1 = clone(FRAMES.x1c); FRAMES.x1e = clone(FRAMES.x1c);
+for (const k of ['p1p', 'p1s', 'a1', 'a1mini']) FRAMES[k] = clone(FRAMES.x1c, { chamber_temper: 5, xcam: { buildplate_marker_detector: true }, home_flag: FRAMES.x1c.home_flag | 1 << 23, wifi_signal: '-55dBm' });
+const one = (snow, more) => clone(FRAMES.h2c, { vir_slot: [{ id: '255', tray_type: 'PLA', tray_color: '7CB342FF' }], stat: '46A58008', ams: { tray_now: '0', ams: spools([0], '1003') },
+  device: { extruder: { info: [{ id: 0, temp: 27, snow }], state: 1 }, nozzle: { info: [{ id: 0, diameter: 0.4, type: 'HS01', color_m: '00000000' }] }, ctc: { info: { temp: 26 } }, airduct: { parts: [{ id: 16, state: 0 }, { id: 32, state: 0 }, { id: 48, state: 0 }, { id: 160, state: 0 }] } }, ...more });
+FRAMES.p2s = one(1); FRAMES.h2s = one(65535); FRAMES.a2l = one(16 << 8 | 1, { ams: { tray_now: '1', ams: spools([16], '5') } });
+const pair = (more, extra = {}) => clone(FRAMES.h2c, { ams: { tray_now: '255', ams: [...spools([0], '3'), ...spools([1], '103')] }, device: { ...structuredClone(FRAMES.h2c.device), extruder: { info: [{ id: 0, temp: 27, snow: 65535 }, { id: 1, temp: 26, snow: 65535 }], state: 2 }, nozzle: { info: [{ id: 0, diameter: 0.4, type: 'HS01' }, { id: 1, diameter: 0.4, type: 'HS01' }], ...more } }, ...extra });
+for (const k of ['h2d', 'h2dpro', 'x2d']) FRAMES[k] = pair();
+FRAMES.p3c = clone(FRAMES.h3c, { vir_slot: [...Array(7)].map((_, i) => ({ id: String(255 - i), tray_type: '' })), device: { ...structuredClone(FRAMES.h3c.device), nozzle: { info: structuredClone(FRAMES.h3c.device.nozzle.info.slice(0, 7)) } },
+  ams: { tray_now: '255', ams: [{ id: '33', info: '7', tray: [...Array(7)].map((_, i) => tray(i, i < 5 ? 'PLA' : 'PETG', 'E53935')) }] } });
+
 /** Picks hotends the way an H2C does: one that fits for each filament on the right, 1 for the left. */
 function chooseNozzles(state, c) {
   const { info, tar_id: home } = state.device.nozzle, rack = info.map(n => (n.id === 0 ? home : n.id)).filter(n => n >= 16);
@@ -59,7 +72,7 @@ function chooseNozzles(state, c) {
 }
 
 /** A Bambu printer. `sim.push(fields)` reports a change; `sim.commands` holds what it was told. */
-export async function bambuSim({ serial, secret, frame, uploads, mqttPort = 0, ftpPort = 0, clip, product }) {
+export async function bambuSim({ serial, secret, frame, uploads, mqttPort = 0, ftpPort = 0, clip, pictures, product }) {
   const { private: key, cert } = await selfsigned.generate([{ name: 'commonName', value: serial }], { keySize: 2048 });
   const sim = { product, state: structuredClone(frame), commands: [], refuse: null, autoStart: true };
   const broker = await Aedes.createBroker();
@@ -122,6 +135,7 @@ export async function bambuSim({ serial, secret, frame, uploads, mqttPort = 0, f
   await ftp.listen();
   sim.ftpPort = ftpPort;
   if (clip) { sim.cam = await cameraSim({ key, cert, secret, clip }); sim.rtspPort = sim.cam.port; }
+  if (pictures) { sim.cam = await jpegSim({ key, cert, secret, pictures }); sim.camPort = sim.cam.port; }
   sim.close = () => { sim.cam?.close(); ftp.close(); broker.close(); server.close(); };
   return sim;
 }

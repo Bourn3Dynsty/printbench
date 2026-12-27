@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Manager } from '../lib/manager.js';
+import { MODELS, shortName } from '../lib/models.js';
 import { createApp } from '../server.js';
 import { Slicer } from '../lib/slice.js';
 import { STARTERS } from '../public/partkit.js';
@@ -77,12 +78,17 @@ m.find = async () => {
 const ids = {};
 // All of them live on this computer, each on its own ports, also after one is edited.
 const attach = m.attach.bind(m);
-m.attach = p => { const sim = sims[p.serial.replace('DEMO', '').toLowerCase()]; m.driverOptions = { bambu: { mqttPort: sim?.mqttPort, ftpPort: sim?.ftpPort, rtspPort: sim?.rtspPort }, moonraker: { port: u1.port } }; attach(p); };
+m.attach = p => { const sim = sims[p.serial.replace('DEMO', '').toLowerCase()]; m.driverOptions = { bambu: { mqttPort: sim?.mqttPort, ftpPort: sim?.ftpPort, rtspPort: sim?.rtspPort, camPort: sim?.camPort }, moonraker: { port: u1.port } }; attach(p); };
 for (const [model, name] of [['u1', 'Snapmaker'], ['x1c', 'X1 Carbon'], ['h2c', 'H2C'], ['h3c', 'H3C']]) {
   ids[model] = m.savePrinter({ model, name, host: '127.0.0.1', serial: model.toUpperCase() + 'DEMO', secret: 'demo' });
 }
 // A second X1C, for printing one file on several printers.
 sims.x1c2 = await bambuSim({ serial: 'X1C2DEMO', secret: 'demo', product: 'Bambu Lab X1 Carbon', frame: FRAMES.x1c, uploads: path.join(dir, 'x1c2'), clip });
+// PRINTERS=a1,h2d adds more kinds to look at.
+for (const k of (process.env.PRINTERS || '').split(',').filter(x => FRAMES[x] && !sims[x])) {
+  sims[k] = await bambuSim({ serial: `${k.toUpperCase()}DEMO`, secret: 'demo', product: MODELS[k].name, frame: FRAMES[k], uploads: path.join(dir, k), ...(MODELS[k].cam === 'jpeg' ? { pictures: await jpegs() } : { clip }) });
+  ids[k] = m.savePrinter({ model: k, name: shortName(k), host: '127.0.0.1', serial: `${k.toUpperCase()}DEMO`, secret: 'demo' });
+}
 ids.x1c2 = m.savePrinter({ model: 'x1c', name: 'X1 Carbon 2', host: '127.0.0.1', serial: 'X1C2DEMO', secret: 'demo' });
 for (const [k, tags] of [['u1', ['Garage']], ['x1c', ['Garage', '0.4 mm']], ['x1c2', ['Office', '0.4 mm']], ['h3c', ['Office']]]) m.setTags(ids[k], tags);
 const add = async (name, make) => { const t = path.join(dir, 'tmp'); await make(t); return m.addFile(t, name); };

@@ -4,7 +4,7 @@ import { app, time, grams, icon, iconButton, thumb, isFree, stateOf } from './co
 import { fitting } from './queue.js';
 import { startDialog, queueDialog } from './jobs.js';
 import { layerDialog, layerView } from './viewer.js';
-import { modelView, PLATES } from './stage.js';
+import { modelView, bedOfModel } from './stage.js';
 import { pickFilament, family } from './match.js';
 import { saveRecipe } from './recipes.js';
 import { tunedHint } from './tune.js';
@@ -36,7 +36,7 @@ export async function sliceDialog(s, printerId, then = 'print', laid = null) {
   const was = remember('last') || {}, num = (name, v, min, max) => h('input', { name, type: 'number', min: String(min), max: String(max), value: String(v), required: true, inputmode: 'numeric' });
   const first = list.find(p => p.id === printerId) || list.find(p => p.id === was.printerId) || list.find(p => isFree(p.status)) || list[0];
   const where = select('printerId', list.map(p => [p.id, p.name]), first.id), nozzle = select('nozzle', [['0.4', '0.4 mm']], '0.4'), quality = h('select', { name: 'quality', required: true }), box = h('div', { class: 'stack' }), by = h('p', { class: 'dim small' }), from = h('div', { class: 'stack small', role: 'status' });
-  const shape = !laid && canArrange(s) ? modelView(s, { area: PLATES[first.model], small: true, ...(look.colors.length && { colors: look.colors.map(c => c.color) }) }) : null;
+  const shape = !laid && canArrange(s) ? modelView(s, { area: bedOfModel(first.model), small: true, ...(look.colors.length && { colors: look.colors.map(c => c.color) }) }) : null;
   // A project with several plates: tap the ones to slice. The last one tapped is the one in the picture.
   const plates = look.list || [], on = new Set([plates.find(p => p.parts)?.n || 1]), many = !laid && plates.length > 1, called = p => `Plate ${p.n}${p.name ? `: ${p.name}` : ''}`, picked = h('small', { role: 'status' });
   let chose = false;
@@ -71,7 +71,7 @@ export async function sliceDialog(s, printerId, then = 'print', laid = null) {
     const kept = quality.dataset.now; // what was chosen before another printer was picked
     quality.replaceChildren(...made ? [h('optgroup', { label: 'From the model' }, h('option', { value: AS }, `As it was made: ${made.name}`))] : [], ...mineFirst(choices.own?.qualities, choices.qualities));
     quality.value = made && (!kept || kept === AS) ? AS : ([...choices.own?.qualities || [], ...choices.qualities].find(q => q.name === was.quality) || choices.qualities.find(q => q.usual) || choices.qualities.find(q => /^0\.20mm Standard/.test(q.label)) || choices.qualities[0])?.name || '';
-    bring(); box.replaceChildren(...[...rows(), lessonsFor(s.name, printer().id)].filter(Boolean)); if (choices.area) shape?.set({ area: { ...choices.area, height: choices.area.height || PLATES[printer().model]?.height } }); by.textContent = `${choices.slicer} does the slicing on ${placed(choices.where)}, with its own settings for this printer.`; submit.disabled = false;
+    bring(); box.replaceChildren(...[...rows(), lessonsFor(s.name, printer().id)].filter(Boolean)); if (choices.area) shape?.set({ area: { ...choices.area, height: choices.area.height || bedOfModel(printer().model)?.height } }); by.textContent = `${choices.slicer} does the slicing on ${placed(choices.where)}, with its own settings for this printer.`; submit.disabled = false;
   };
   const { submit } = open(laid ? `Slice ${s.name} as laid out` : `Slice ${s.name}`, [shape?.el,
     many && h('section', { class: 'stack', 'aria-label': 'Plates' }, h('div', { class: 'row between' }, h('h3', null, 'Plates'), h('button', { type: 'button', class: 'link', onclick: allOrOne }, 'All or one')), h('div', { class: 'platetiles' }, tiles), picked),
@@ -121,7 +121,7 @@ export async function sliceDialog(s, printerId, then = 'print', laid = null) {
     form.addEventListener('input', e => { const v = +e.target.value; if (e.target.name === 'scale' && v >= 10 && v <= 1000) shape.set({ scale: v / 100 }); if (e.target.name === 'copies' && v >= 1 && v <= 50) shape.set({ copies: Math.round(v) }); });
     dialog.className = 'slicing two';
   }
-  where.addEventListener('change', () => { if (PLATES[printer().model]) shape?.set({ area: PLATES[printer().model] }); const n = sizeOf(printer()); if (![...nozzle.options].some(o => o.value === n)) nozzle.append(h('option', { value: n }, `${n} mm`)); nozzle.value = n; load(); });
+  where.addEventListener('change', () => { if (bedOfModel(printer().model)) shape?.set({ area: bedOfModel(printer().model) }); const n = sizeOf(printer()); if (![...nozzle.options].some(o => o.value === n)) nozzle.append(h('option', { value: n }, `${n} mm`)); nozzle.value = n; load(); });
   nozzle.addEventListener('change', load);
   where.dispatchEvent(new Event('change'));
 }

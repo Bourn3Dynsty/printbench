@@ -2,7 +2,7 @@
 // put a face down, size them, add copies, then slice exactly that. Works with a mouse and with fingers.
 import { h, api, toast } from './ui.js';
 import { app, icon, iconButton } from './common.js';
-import { PLATES, css, partsOf, bedOf, shapeOf, seen } from './stage.js';
+import { bedOfModel, css, partsOf, bedOf, shapeOf, seen } from './stage.js';
 
 const GAP = 5; // mm between parts when they are laid out
 const saved = key => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
@@ -16,7 +16,7 @@ export async function plateEditor(s, { printerId } = {}) {
   if (!printers.length) return toast('Add a printer first.');
   const was = saved(`plate-${s.id}`) || {};
   let printer = printers.find(p => p.id === printerId) || printers.find(p => p.id === was.printerId) || printers.find(can) || printers[0];
-  let touched = false, plate = Math.min(plates, was.plate || look.list?.find(p => p.parts)?.n || 1), area = PLATES[printer.model] || PLATES.x1c, parts = [], items = [], chosen = null, flat = false, frame = 0;
+  let touched = false, plate = Math.min(plates, was.plate || look.list?.find(p => p.parts)?.n || 1), area = bedOfModel(printer.model) || USUAL, parts = [], items = [], chosen = null, flat = false, frame = 0;
 
   // ---- the page around it
   const canvas = h('canvas', { class: 'stage', 'aria-label': `${s.name} on the plate. Drag a part to move it.` });
@@ -62,7 +62,7 @@ export async function plateEditor(s, { printerId } = {}) {
   /** The plate of the chosen printer: its surface, a 10 mm grid and the edge of what it can print. */
   function bed() {
     keep(`plate-${s.id}`, { ...saved(`plate-${s.id}`), printerId: printer.id });
-    area = PLATES[printer.model] || PLATES.x1c;
+    area = bedOfModel(printer.model) || USUAL;
     slice.disabled = !can(printer); slice.title = can(printer) ? '' : 'Slicing needs Bambu Studio or Snapmaker Orca for this printer, on the server or your desktop.';
     if (can(printer)) fetch(`/api/slice?model=${printer.model}&nozzle=0.4`).then(r => (r.ok ? r.json() : null)).then(c => { const a = c?.area; if (a && [a.x0, a.y0, a.x1, a.y1].every(Number.isFinite) && a.x1 - a.x0 > 50 && a.y1 - a.y0 > 50) { area = { ...a, height: a.height || area.height }; build(); } }).catch(() => {});
     build();

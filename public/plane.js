@@ -2,8 +2,10 @@
 // layer being printed is always in the same plane for the camera: four corners, marked once, are enough. Pure; used by the
 // page that marks the corners and by the server.
 
-/** What each printer can reach, in mm. The same numbers the 3D view starts with. */
-export const BEDS = { u1: [0, 0, 270, 270], x1c: [0, 0, 256, 256], h2c: [0, 0, 325, 320], h3c: [0, 0, 325, 320] };
+/** What each printer can reach, in mm. The same numbers as in lib/models.js. */
+const at = (w, d) => [0, 0, w, d], X1 = at(256, 256), H2D = at(350, 320), H = at(325, 320);
+/** The A1, A1 mini and A2L are left out on purpose: their bed moves back and forth, so no four corners hold for a whole print. */
+export const BEDS = { u1: at(270, 270), p1p: X1, p1s: X1, p2s: X1, p3c: X1, x1: X1, x1c: X1, x1e: X1, x2d: X1, h2s: at(340, 320), h2d: H2D, h2dpro: H2D, h2c: H, h3c: H };
 
 /** The matrix that takes bed millimeters to picture parts (0 to 1). corners: front left, front right, back right, back left. */
 export function toPicture([x0, y0, x1, y1], corners) {

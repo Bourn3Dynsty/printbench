@@ -1,6 +1,6 @@
 // The shared queue: prints that are not tied to a printer yet, and which printer suits each one.
 import { h, api, act, open, ask, field, show, dialog, toast } from './ui.js';
-import { app, onlyText, heldText, time, grams, ACTIVE, STATE, isFree, lookOf, thumb, icon, iconButton, choices, figure, dueText, dueField, dueFrom, dueClass } from './common.js';
+import { app, onlyText, heldText, time, grams, ACTIVE, STATE, isFree, lookOf, fitsOn, thumb, icon, iconButton, choices, figure, dueText, dueField, dueFrom, dueClass } from './common.js';
 import { timeline } from './timeline.js';
 import { queueView, waitingOn, startDialog, sameMaterial, tagField } from './jobs.js';
 import { asksPanel, runs } from './asks.js';
@@ -11,7 +11,7 @@ import { savesChanges, groupDialog } from './colors.js';
 
 const fileOf = w => app.data.files.find(f => f.id === w.file_id);
 /** tag keeps it to the printers with that tag. */
-export const fitting = (f, tag = '') => app.data.printers.filter(p => (!tag || p.tags.some(t => t.toLowerCase() === tag.toLowerCase())) && f.name.toLowerCase().endsWith(app.data.models[p.model].ext) && (!f.meta.printerModel || f.meta.printerModel === app.data.models[p.model].name));
+export const fitting = (f, tag = '') => app.data.printers.filter(p => (!tag || p.tags.some(t => t.toLowerCase() === tag.toLowerCase())) && fitsOn(f, p));
 
 /** How well each printer suits a print right now, best first. why says what stands in the way. */
 export function suits(w) {

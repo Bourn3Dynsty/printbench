@@ -1,6 +1,6 @@
 // The guided check: one printer at a time, every thing Print Bench does with it tried once, and what really works written down.
 import { h, api, act, ask, open, show, field, select, dialog } from './ui.js';
-import { app, choices, icon, isFree, ACTIVE } from './common.js';
+import { app, choices, icon, isFree, ACTIVE, fitsOn } from './common.js';
 import { liveView } from './live.js';
 
 const WHAT = {
@@ -29,8 +29,8 @@ function blocked(p, step) {
 function run(p, step) {
   const go = (more = {}) => api('POST', `/api/printers/${p.id}/checks-run`, { step, ...more });
   if (step === 'start') return open(`Start the test print on ${p.name}?`, [h('p', null, 'It heats up and moves. Two small squares are printed, about 2 g of the filament that is loaded.'), liveView(p), h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'bed', required: true }), h('span', null, 'The bed is empty and the build plate is on'))], 'Start', () => go({ bed: true }));
-  if (step === 'send' && !app.data.sliceModels.includes(p.model) && !testJob(p) && !app.data.files.some(f => f.name.startsWith('Printer check') && f.meta.printerModel === app.data.models[p.model].name)) {
-    const m = app.data.models[p.model], list = app.data.files.filter(f => f.meta.printerModel === m.name && f.name.toLowerCase().endsWith(m.ext)).sort((a, b) => a.meta.plates[0].seconds - b.meta.plates[0].seconds).slice(0, 40);
+  if (step === 'send' && !app.data.sliceModels.includes(p.model) && !testJob(p) && !app.data.files.some(f => f.name.startsWith('Printer check') && f.meta.printerModel && fitsOn(f, p))) {
+    const m = app.data.models[p.model], list = app.data.files.filter(f => f.meta.printerModel && fitsOn(f, p)).sort((a, b) => a.meta.plates[0].seconds - b.meta.plates[0].seconds).slice(0, 40);
     if (!list.length) return show('Nothing to test with', h('p', null, `Nothing here can slice for the ${m.name}. Start Print Bench Desktop on your PC with ${m.bambu ? 'Bambu Studio' : 'Snapmaker Orca'}, or add a small file you sliced for it with two objects on the plate.`), h('button', { onclick: () => dialog.close() }, 'Close'));
     return open('Which file should it test with?', [h('p', { class: 'dim' }, `Nothing here can slice for the ${m.name}, so choose a small file of your own, with two objects if you can.`), field('File', select('file', list.map(f => [f.id, f.name])))], 'Send it', d => go({ fileId: +d.get('file') }));
   }

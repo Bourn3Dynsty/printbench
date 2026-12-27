@@ -4,7 +4,8 @@ import { h, api, show, dialog, toast } from './ui.js';
 import { app, icon, iconButton } from './common.js';
 
 // Used until the slicer says how large the plate is.
-export const PLATES = { u1: { x0: 0, y0: 0, x1: 270, y1: 270, height: 270 }, x1c: { x0: 0, y0: 0, x1: 256, y1: 256, height: 250 }, h2c: { x0: 0, y0: 0, x1: 325, y1: 320, height: 325 }, h3c: { x0: 0, y0: 0, x1: 325, y1: 320, height: 325 } };
+export const bedOfModel = k => { const m = app.data?.models[k]; return m && { x0: 0, y0: 0, x1: m.bed[0], y1: m.bed[1], height: m.height }; };
+export const USUAL = { x0: 0, y0: 0, x1: 256, y1: 256, height: 250 };
 const BLUE = '#3b82f6', GAP = 5;
 /** A color of the page's look, as plain rgb(): the look's colors switch with light and dark. */
 export const css = name => { const probe = h('i', { hidden: true, style: `color: var(${name})` }); document.body.append(probe); const c = getComputedStyle(probe).color; probe.remove(); return /^rgba?\(/.test(c) ? c.replace(/^rgba\(([^,]+,[^,]+,[^,]+),[^)]*\)/, 'rgb($1)') : '#888888'; };
@@ -214,12 +215,12 @@ export function modelView(s, { area = null, colors = [BLUE], plate = 1, small = 
 /** Large, with the colors you have loaded to try on it. slice and arrange go on from there. */
 export async function modelDialog(s, { slice, arrange }) {
   const { printers, sliceModels } = app.data, first = printers.find(p => sliceModels.includes(p.model)) || printers[0], look = /\.3mf$/i.test(s.name) ? await api('GET', `/api/shapes/${s.id}/slice`).catch(() => null) : null;
-  const own = (look?.colors || []).map(c => c.color), view = modelView(s, { area: PLATES[first?.model] || PLATES.x1c, colors: own.length ? own : [BLUE] });
+  const own = (look?.colors || []).map(c => c.color), view = modelView(s, { area: bedOfModel(first?.model) || USUAL, colors: own.length ? own : [BLUE] });
   const loaded = new Map(printers.flatMap(p => (p.status.slots || []).filter(x => x.type && x.color).map(x => [x.color.toUpperCase(), `${x.name || x.type}, in ${p.name}`]))), chips = h('div', { class: 'tries3', role: 'group', 'aria-label': 'Try a color' });
   const pick = (c, b) => { view.set({ colors: c }); for (const x of chips.children) x.setAttribute?.('aria-pressed', String(x === b)); };
   const chip = (c, title, list) => { const b = h('button', { type: 'button', class: 'try3', color: c, title, 'aria-label': title, 'aria-pressed': 'false', onclick: () => pick(list || [c], b) }); return b; };
   chips.append(h('span', { class: 'dim small' }, 'Try a color'), ...(own.length > 1 ? [h('button', { type: 'button', class: 'small', 'aria-pressed': 'true', onclick: e => pick(own, e.currentTarget) }, 'Its own colors')] : [chip(own[0] || BLUE, own.length ? 'Its own color' : 'Blue')]), ...[...loaded].slice(0, 16).map(([c, t]) => chip(c, t)));
-  const where = printers.length > 1 && h('select', { 'aria-label': 'Plate of', onchange: e => view.set({ area: PLATES[printers.find(p => p.id === +e.target.value).model] || PLATES.x1c }) }, printers.map(p => h('option', { value: p.id }, `On ${p.name}'s plate`)));
+  const where = printers.length > 1 && h('select', { 'aria-label': 'Plate of', onchange: e => view.set({ area: bedOfModel(printers.find(p => p.id === +e.target.value).model) || USUAL }) }, printers.map(p => h('option', { value: p.id }, `On ${p.name}'s plate`)));
   if (where && first) where.value = first.id;
   const plates = look?.plates > 1 && h('select', { 'aria-label': 'Plate', onchange: e => view.load(+e.target.value) }, Array.from({ length: look.plates }, (_, i) => h('option', { value: i + 1 }, `Plate ${i + 1}`)));
   show(s.name, h('div', { class: 'stack' }, view.el, h('div', { class: 'row between wrap' }, chips, h('div', { class: 'row' }, plates, where))),

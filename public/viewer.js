@@ -1,7 +1,7 @@
 // Looks inside a sliced file: the whole print in 3D, or one layer at a time from above. During a print it can follow along.
 import { h, api, show, dialog, toast } from './ui.js';
 import { app, choices, icon, iconButton } from './common.js';
-import { PLATES, printView } from './stage.js';
+import { bedOfModel, printView } from './stage.js';
 
 const BREAK = -32768, LINE = 0.4; // how wide a line is drawn, in mm
 // Fixed colors for each kind of line, checked to stay apart for color-blind readers. The legend names them too.
@@ -15,7 +15,7 @@ export async function layerDialog(f, plate = 1, live) {
   show(f.name, layerView(f, plate, { live }), h('button', { onclick: () => dialog.close() }, 'Close'));
   dialog.className = 'wide look';
 }
-const plateFor = (f, [x0, y0, x1, y1]) => { const m = Object.entries(app.data.models).find(([, x]) => x.name === f.meta.printerModel)?.[0] || (/\.gcode$/i.test(f.name) ? 'u1' : ''); return PLATES[m] || { x0: Math.min(0, x0), y0: Math.min(0, y0), x1: Math.max(256, x1), y1: Math.max(256, y1) }; };
+const plateFor = (f, [x0, y0, x1, y1]) => { const m = Object.entries(app.data.models).find(([, x]) => x.name === f.meta.printerModel)?.[0] || (/\.gcode$/i.test(f.name) ? 'u1' : ''); return bedOfModel(m) || { x0: Math.min(0, x0), y0: Math.min(0, y0), x1: Math.max(256, x1), y1: Math.max(256, y1) }; };
 
 /** The view itself, to put on any page. small: inside a page that scrolls. */
 export function layerView(f, plate = 1, o = {}) {

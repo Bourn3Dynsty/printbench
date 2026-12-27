@@ -1,6 +1,6 @@
 # Print Bench
 
-One app for a Snapmaker U1 and Bambu Lab X1C, H2C and H3C, in your browser and on your phone. It runs on a home server with Docker or on a Windows PC, talks to the printers over your home network, and has no Print Bench account or monthly fee.
+One app for a Snapmaker U1 and every Bambu Lab printer (A1 mini, A1, A2L, P1P, P1S, P2S, P3C, X1, X1C, X1E, X2D, H2S, H2D, H2D Pro, H2C and H3C), in your browser and on your phone. It runs on a home server with Docker or on a Windows PC, talks to the printers over your home network, and has no Print Bench account or monthly fee.
 
 ![The Printers page: four printers side by side, each with its live camera, progress, temperatures and controls](docs/pictures/printers.webp)
 
@@ -8,7 +8,7 @@ One app for a Snapmaker U1 and Bambu Lab X1C, H2C and H3C, in your browser and o
 
 The setup it is made for: **the server** runs Print Bench day and night and looks after the printers, **your desktop** does the slicing, and **your phone** shows the cameras and tells you when something happens.
 
-**Only partly tested on real printers.** Status, filament, hotends, cameras and saving a small test file were checked on a real H2C or H3C, and a phone alert was sent through a real push service. Starting prints, controls, drying and firmware updates have only been tested against simulated printers, and so has everything on the X1C and U1. Follow "First print" below and stay next to the printer.
+**Only partly tested on real printers.** Status, filament, hotends, cameras and saving a small test file were checked on a real H2C or H3C, and a phone alert was sent through a real push service. Starting prints, controls, drying and firmware updates have only been tested against simulated printers, and so has everything on the other models. The numbers those use come from Bambu Studio's own files and Bambu's firmware pages. Follow "First print" below and stay next to the printer.
 
 ## See it work
 
@@ -128,7 +128,7 @@ Tap **Print**, pick the printer, and check the filament for each slot. The live 
 - **Slice for every printer:** the printer button on a model's card slices it once for each kind of printer you have, with the filament that is loaded there. Switch it on for every new model under Settings, **Slice for every printer**. Best printer and the day plan can then use all of them.
 - **Make a part:** under Files, Models. Start from a hook, an open box, a spacer, a bracket, a cable clip or a bit holder, or describe what you need ("A wall hook for a 32 mm pipe with two screw holes"). Change the sizes with the sliders, save it as a model and slice it. **Change sizes** on its card opens it again. Describing needs an Anthropic API key and costs a few cents. The holes are cut by the slicer, so use Snapmaker Orca, Bambu Studio or OrcaSlicer. Don't use these parts where someone could get hurt if they break.
 - **Filament that tunes itself:** on the Filament page, **Test a filament** slices a small temperature, flow, pressure advance (U1 only) or size test. Say which step came out best, or let Claude look at a photo. Slices for that filament on that printer use the result from then on. The size test needs calipers: it corrects shrinking, walls and holes. When your desktop does the slicing, Print Bench Desktop has to be 0.47.0 or newer.
-- **First-layer check:** under Settings, **Camera checks**, mark the corners of each bed on its camera picture. After the first layer, Print Bench compares the picture with the file and tells you, pauses, or leaves out the object that is missing. It can't judge filament in the color of the plate; then it says so, or asks Claude if you allow that.
+- **First-layer check:** under Settings, **Camera checks**, mark the corners of each bed on its camera picture (not on an A1, A1 mini or A2L, whose bed moves while it prints). After the first layer, Print Bench compares the picture with the file and tells you, pauses, or leaves out the object that is missing. It can't judge filament in the color of the plate; then it says so, or asks Claude if you allow that.
 - **Prints that rescue themselves:** with failure detection on, only the object that failed is left out. The rest finishes, and the missing piece goes back into the queue by itself. The printer has to support leaving out objects, and the file needs them labeled by the slicer.
 - **Shop orders:** under Projects, **Shop orders**. Connect a Shopify shop with an access token that can only read orders, or bring in the "Order Items" list that Etsy lets you download. Link each product to a file once. Orders then fill the queue with their due dates, show when they are ready to pack, print labels, and show what is left after fees, shipping, filament and power. Names and addresses are not kept.
 - **Clearing the bed by itself:** for printers with a plate changer or an ejector, under Settings. You paste the command that comes with the device. After a print that finished well, Print Bench waits for the bed to cool, clears it, compares the camera picture with your picture of the empty bed, and only then starts the next print. Any doubt stops it. **Never switch this on without such a device**: the nozzle would hit the finished print.
@@ -338,13 +338,13 @@ To look around without real printers, run `npm run demo` and open http://localho
 
 ## Set up the printers
 
-**Bambu Lab X1C, H2C, H3C**
+**Bambu Lab, every model**
 
 1. On the printer's screen, open the network settings and turn on **LAN Only** mode, then **Developer Mode**. This disconnects the printer from Bambu's cloud, so Bambu Handy stops working for it. You can turn it back off later.
 2. Turn on LAN live view for the camera, if the printer has that setting.
-3. Put in a memory card (X1C) or USB stick (H2C, H3C). Files are stored there.
+3. Put in a memory card (A1, P1 and X1 series, A2L) or USB stick (P2S, P3C, X2D and H series). Files are stored there.
 4. Choose **Add printer** in Print Bench. It looks for printers on your network and fills in the address and serial number.
-5. Pick the right model if it asks, and enter the access code from the printer's screen.
+5. Pick the model if it asks (the exact name matters: an A1 and an A1 mini are not the same), and enter the access code from the printer's screen.
 
 **Snapmaker U1:** choose **Add printer**, then **Add** next to it.
 
@@ -399,7 +399,7 @@ Click a name, or the sliders button on its card, to open that printer's page. Fr
 - load and unload filament, and tell the printer what is in each slot
 - dry filament in an AMS that can heat, and stop it again
 - change the printer's own settings, such as failed print detection, first layer check and filament backup. Only the ones your printer reports are shown.
-- calibrate it (X1C) and clear an error
+- calibrate it (A1, A1 mini, P1 and X1 series) and clear an error
 - see its door, Wi-Fi, firmware, the last hour of temperatures, and an activity log of its state changes
 
 The row at the top jumps to another printer. Panels can be folded away, and each device remembers that.
@@ -680,29 +680,32 @@ The list comes from [SpoolmanDB](https://github.com/Donkie/SpoolmanDB), which vo
 
 ## What each printer can do
 
-| | U1 | X1C | H2C | H3C |
-|---|---|---|---|---|
-| Live camera | Yes | Yes | Yes | Yes |
-| Status, alerts, pause, resume, stop | Yes | Yes | Yes | Yes |
-| What it is doing right now, in detail | Yes | Yes | Yes | Yes |
-| Nozzle and bed heat, light, speed | Yes | Yes | Yes | Yes |
-| Fans | Yes | Yes | Yes | Yes |
-| Move the head and bed | Yes | Yes | Yes | Yes |
-| Load and unload filament | Yes | Yes, with an AMS | On the printer's screen | On the printer's screen |
-| Say what is in a slot | Yes | Yes | Yes | Yes |
-| The printer's own settings | The ones it reports | The ones it reports | The ones it reports | The ones it reports |
-| Dry filament in the AMS | No | No | AMS 2 Pro and AMS HT | The two slots that can dry |
-| Calibrate | On the printer's screen | Yes | On the printer's screen | On the printer's screen |
-| Skip a failed object | Yes | Prints from Print Bench | Prints from Print Bench | Prints from Print Bench |
-| Queue and send files | Yes | Yes | Yes | Yes |
-| Start a print remotely | Yes | Yes | With a USB stick in it | With a USB stick in it |
-| Fetch the printer's own timelapses | No | From its memory card | From its USB stick | From its USB stick |
-| Print files already on it | Yes | Yes | With a USB stick in it | With a USB stick in it |
-| Slice small models from the app | Yes | Yes | Yes | Yes |
-| Fine height, flow, bed map, macros, console | Yes | No | No | No |
-| Firmware updates | On the printer's screen | Yes | Yes | Yes |
+|  | U1 | P1P, P1S, X1, X1C, X1E | A1 mini, A1, A2L | P2S, H2S | X2D, H2D, H2D Pro, H2C | P3C, H3C |
+| --- | --- | --- | --- | --- | --- | --- |
+| Live camera | Yes | Yes | Yes | Yes | Yes | Yes |
+| Status, alerts, pause, resume, stop | Yes | Yes | Yes | Yes | Yes | Yes |
+| What it is doing right now, in detail | Yes | Yes | Yes | Yes | Yes | Yes |
+| Nozzle and bed heat, light, speed | Yes | Yes | Yes | Yes | Yes | Yes |
+| Fans | Yes | Yes | Yes | Yes | Yes | Yes |
+| Move the head and bed | Yes | Yes | Yes | Yes | Yes | Yes |
+| Load and unload filament | Yes | Yes, with an AMS | Yes, with an AMS | Yes, with an AMS | On the printer's screen | On the printer's screen |
+| Say what is in a slot | Yes | Yes | Yes | Yes | Yes | Yes |
+| The printer's own settings | The ones it reports | The ones it reports | The ones it reports | The ones it reports | The ones it reports | The ones it reports |
+| Dry filament in the AMS | No | AMS 2 Pro and AMS HT, if the printer allows it | AMS 2 Pro and AMS HT, if the printer allows it | AMS 2 Pro and AMS HT, if the printer allows it | AMS 2 Pro and AMS HT, if the printer allows it | H3C: the two slots that can dry |
+| Calibrate | On the printer's screen | Yes | Yes, but not the A2L | On the printer's screen | On the printer's screen | On the printer's screen |
+| Skip a failed object | Yes | Prints from Print Bench | Prints from Print Bench | Prints from Print Bench | Prints from Print Bench | Prints from Print Bench |
+| Queue and send files | Yes | Yes | Yes | Yes | Yes | Yes |
+| Start a print remotely | Yes | With a memory card in it | With a memory card in it | With a USB stick in it | With a USB stick in it | With a USB stick in it |
+| Fetch the printer's own timelapses | No | From its memory card | From its memory card | From its USB stick | From its USB stick | From its USB stick |
+| Print files already on it | Yes | With a memory card in it | With a memory card in it | With a USB stick in it | With a USB stick in it | With a USB stick in it |
+| First-layer check with the camera | Yes | Yes | No, the bed moves | Yes | Yes | Yes |
+| Slice small models from the app | Yes | Yes | Yes | Yes | Yes | Yes |
+| Fine height, flow, bed map, macros, console | Yes | No | No | No | No | No |
+| Firmware updates | On the printer's screen | Yes | Yes | Yes | Yes | Yes |
 
-The H2C and H3C need a USB stick in them to be started from here, because that is where the file goes. Before it starts, Print Bench asks the printer which nozzles it has and refuses if they don't match the file. If it isn't sure, it only sends the file and tells you to start it on the printer's screen. Turn on LAN mode with Developer Mode on the printer, or it refuses commands.
+A Bambu printer needs its memory card or USB stick in it to be started from here, because that is where the file goes. A file only starts on a model it was sliced for; the X1, X1C, X1E, P1P and P1S take each other's files, and so do the H2D and H2D Pro. On a printer with several nozzles, Print Bench checks them and refuses if they don't match the file. An H2C is also asked which hotend from its rack it will use. If it isn't sure, it only sends the file and tells you to start it on the printer's screen. Turn on LAN mode with Developer Mode on the printer, or it refuses commands.
+
+Slicing for a model needs a Bambu Studio that knows it, so update that first if a new printer is missing from the list.
 
 **What Bambu Handy has that this doesn't:** your MakerWorld account (likes, points, collections), and setting up a new printer.
 

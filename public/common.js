@@ -65,6 +65,8 @@ export const onlyText = x => {
   const ids = JSON.parse(x.only), list = app.data.files.find(f => f.id === x.file_id)?.meta.plates.find(p => p.index === x.plate)?.objects || [], names = ids.map(i => list.find(o => String(o.id ?? o[0]) === String(i))).map(o => o && (o.name ?? o[1]));
   return names.every(Boolean) ? `Only ${names.join(' and ')}, the rest is left out` : `Only ${ids.length === 1 ? 'one object' : `${ids.length} objects`}, the rest is left out`;
 };
+/** Whether a sliced file can print on this printer: the right kind of file, made for it or for one that takes the same files. */
+export const fitsOn = (f, p) => { const m = app.data.models[p.model]; return f.name.toLowerCase().endsWith(m.ext) && (!f.meta.printerModel || m.takes.includes(f.meta.printerModel)); };
 export const plateOf = j => app.data.files.find(f => f.id === j.file_id)?.meta.plates.find(p => p.index === j.plate);
 export const stateOf = p => h('span', { class: `state ${lookOf(p)}`, title: p.since ? `${STATE[lookOf(p)]} ${since(p.since)}` : null }, STATE[lookOf(p)]);
 

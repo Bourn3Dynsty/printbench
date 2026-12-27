@@ -38,7 +38,7 @@ export function printerGuideDialog(p, error, more) {
   const code = /\b([0-9A-F]{4}(?:_[0-9A-F]{4})+)\b/.exec(error)?.[1];
   show(`How to fix it: ${p.name}`, h('div', { class: 'stack' }, h('p', { class: 'note' }, error), guideView(printerGuide(error), `p${p.id}`),
     h('p', { class: 'dim small' }, 'This is Print Bench\'s general guide for this kind of error. ', app.data.ai?.ready ? 'The AI can write one for this exact error, using what it knows about your printer.' : 'With an Anthropic key under Shop, Deals, the AI can write one for this exact error.'),
-    h('div', { class: 'row wrap' }, app.data.ai?.ready && h('button', { onclick: more }, 'Ask the AI what to do'), code && p.model === 'x1c' && h('a', { href: `https://wiki.bambulab.com/en/x1/troubleshooting/hmscode/${code}`, ...away }, 'Bambu\'s page for this code'))), closing());
+    h('div', { class: 'row wrap' }, app.data.ai?.ready && h('button', { onclick: more }, 'Ask the AI what to do'), code && app.data.models[p.model].wiki && h('a', { href: `https://wiki.bambulab.com/en/${app.data.models[p.model].wiki}/troubleshooting/hmscode/${code}`, ...away }, 'Bambu\'s page for this code'))), closing());
   dialog.className = 'howto';
 }
 /** How to get a model to slice. j is the failed slice; go: what the buttons in the steps do. */

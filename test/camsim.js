@@ -22,6 +22,25 @@ export async function jpegs() {
   return out;
 }
 
+/** The other kind: single pictures on a port of their own, after 80 bytes with the name and the access code. */
+export async function jpegSim({ key, cert, secret, pictures, everyMs = 100 }) {
+  const sim = { opened: 0, viewers: 0 }, socks = new Set();
+  const server = tls.createServer({ key, cert }, sock => {
+    socks.add(sock); let got = Buffer.alloc(0), timer;
+    sock.on('error', () => {}); sock.on('close', () => { socks.delete(sock); if (timer) { clearInterval(timer); sim.viewers--; } });
+    sock.on('data', d => {
+      got = Buffer.concat([got, d]); if (got.length < 80 || timer) return;
+      const word = (a, b) => got.toString('latin1', a, b).replace(/\0+$/, '');
+      if (got.readUInt32LE(0) !== 0x40 || got.readUInt32LE(4) !== 0x3000 || word(16, 48) !== 'bblp' || word(48, 80) !== secret) return sock.destroy();
+      sim.opened++; sim.viewers++; let i = 0;
+      timer = setInterval(() => { const pic = pictures[i++ % pictures.length], h = Buffer.alloc(16); h.writeUInt32LE(pic.length, 0); h.writeUInt32LE(1, 8); const all = Buffer.concat([h, pic]); sock.write(all.subarray(0, 9)); sock.write(all.subarray(9)); }, everyMs);
+    });
+  });
+  await new Promise((ok, no) => server.once('error', no).listen(0, '127.0.0.1', ok));
+  sim.port = server.address().port; sim.close = () => { for (const s of socks) s.destroy(); server.close(); };
+  return sim;
+}
+
 export async function cameraSim({ key, cert, secret, clip }) {
   const nals = [];
   for (let i = clip.indexOf('\0\0\x01', 0, 'latin1'); i >= 0;) {

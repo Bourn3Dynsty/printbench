@@ -1,7 +1,7 @@
 // Adding printers, queueing and starting prints.
 import { h, api, act, open, ask, field, select, toast, show, dialog } from './ui.js';
 import { plateMap } from './platemap.js';
-import { onlyText, app, time, clock, grams, ACTIVE, isFree, photoOf, thumb, plateOf, icon, iconButton, control, send, doingOf, meter, dueField, dueFrom, dueText, dueClass } from './common.js';
+import { onlyText, app, time, clock, grams, ACTIVE, isFree, photoOf, thumb, plateOf, fitsOn, icon, iconButton, control, send, doingOf, meter, dueField, dueFrom, dueText, dueClass } from './common.js';
 import { asks, runs } from './asks.js';
 import { printerArt } from './art.js';
 import { layerDialog } from './viewer.js';
@@ -30,12 +30,12 @@ export function printerDialog(p, found) {
       field(m.bambu ? 'Access code' : 'API key (optional)', h('input', { name: 'secret', type: 'password', required: m.bambu && !p, autocomplete: 'off', placeholder: p ? 'Leave blank to keep the current one' : '' }),
         m.bambu ? "On the printer's screen, in the LAN Only settings." : 'Only needed if the printer asks for one.'),
       m.bambu && h('p', { class: 'note' }, 'On the printer, turn on LAN Only mode and then Developer Mode. This disconnects it from the Bambu cloud, so Bambu Handy will stop working for it.'),
-      m.nozzles && h('p', { class: 'note' }, 'Keep a USB stick in it. Files from here, timelapses and offline updates all go through that.'),
+      m.bambu && h('p', { class: 'note' }, `Keep a ${m.store} in it. Files from here, timelapses and offline updates all go through that.`),
     ].filter(Boolean));
   };
   model?.addEventListener('change', draw);
   open(p ? `Edit ${p.name}` : 'Add a printer', [
-    model && field('Model', model, unsure && 'Only the X1 Carbon, H2C and H3C work with Print Bench.'), field('Name', name),
+    model && field('Model', model, unsure && 'Print Bench could not tell which one this is. The exact name is on the printer and on its screen.'), field('Name', name),
     field('IP address', h('input', { name: 'host', required: true, value: p?.host || found?.host || '', placeholder: '192.168.1.50', autocomplete: 'off' }), "On the printer's screen, in the network settings."), box,
   ], p ? 'Save' : 'Add printer', async f => {
     const { id } = await api('POST', `/api/printers${p ? '/' + p.id : ''}`, Object.fromEntries(f));
@@ -64,7 +64,7 @@ function askDialog(f) {
 export function queueDialog(f, again) {
   if (asks()) return askDialog(f);
   const { printers, models } = app.data, tag = tagField();
-  const fits = printers.filter(p => f.name.toLowerCase().endsWith(models[p.model].ext) && (!f.meta.printerModel || f.meta.printerModel === models[p.model].name));
+  const fits = printers.filter(p => fitsOn(f, p));
   if (!fits.length) return toast(f.meta.printerModel ? `Add a ${f.meta.printerModel} first. This file was sliced for one.` : 'Add a printer that can use this file first.');
   const where = select('printerId', [[0, 'Any printer that fits'], ...fits.map(p => [p.id, p.name])], fits.find(p => p.id === again?.printer_id)?.id ?? 0), draw = () => { if (tag) tag.hidden = where.value !== '0'; };
   where.addEventListener('change', draw); draw();
@@ -132,8 +132,8 @@ export function startDialog(j, later_ = {}) {
   const toggle = (name, label, on, note) => h('label', { class: 'switch' }, h('input', { type: 'checkbox', name, checked: on }), h('span', { class: 'grow' }, label, note && h('small', { class: 'dim' }, note)));
   const opts = m.bambu && h('div', { class: 'stack opts' }, h('h3', null, 'Print options'),
     toggle('level', 'Bed leveling', true, 'Measures the bed first. Leave it on unless the bed has just been leveled.'),
-    toggle('timelapse', 'Timelapse', !!p.status.timelapse, 'Saved on the USB stick.'),
-    toggle('flow', 'Flow dynamics calibration', false, 'Worth it for a new filament.'));
+    toggle('timelapse', 'Timelapse', !!p.status.timelapse, `Saved on the ${m.store}.`),
+    !m.noflow && toggle('flow', 'Flow dynamics calibration', false, 'Worth it for a new filament.'));
   // Starting later: the same checks now, and the printer must not have been touched when the time comes.
   const two = n => String(n).padStart(2, '0'), stamp = t => { const x = new Date(t); return `${x.getFullYear()}-${two(x.getMonth() + 1)}-${two(x.getDate())}T${two(x.getHours())}:${two(x.getMinutes())}`; };
   const when = select('when', [['now', 'Now'], ...(cheapStart() ? [['cheap', cheapLabel()]] : []), ['later', 'At a set time'], ...(m.nozzles || noStart ? [['send', 'Only send the file']] : [])].filter(([k]) => !noStart || k === 'send'), noStart || (m.nozzles && busyNow) ? 'send' : 'now'), at = h('input', { name: 'at', type: 'datetime-local', value: stamp(Date.now() + 3600000), min: stamp(Date.now()), max: stamp(Date.now() + 2 * 864e5) }), atField = field('Start at', at);
@@ -212,7 +212,7 @@ export function problems(p) {
     can() && s.errors?.length > 1 && h('div', null, h('button', { onclick: hush(p) }, `Dismiss all ${s.errors.length}`)),
     (s.errors || []).map(e => {
       const code = /[0-9A-F]{4}(?:_[0-9A-F]{4}){3}/.exec(e)?.[0];
-      return h('div', { class: 'note stack' }, h('p', null, e, code && p.model === 'x1c' && [' ', h('a', { href: `https://wiki.bambulab.com/en/x1/troubleshooting/hmscode/${code}`, target: '_blank', rel: 'noopener noreferrer' }, 'Bambu\'s wiki')]), h('div', { class: 'row wrap' }, errorHelpButton(p, e), can() && h('button', { onclick: hush(p, e) }, 'Dismiss')));
+      return h('div', { class: 'note stack' }, h('p', null, e, code && app.data.models[p.model].wiki && [' ', h('a', { href: `https://wiki.bambulab.com/en/${app.data.models[p.model].wiki}/troubleshooting/hmscode/${code}`, target: '_blank', rel: 'noopener noreferrer' }, 'Bambu\'s wiki')]), h('div', { class: 'row wrap' }, errorHelpButton(p, e), can() && h('button', { onclick: hush(p, e) }, 'Dismiss')));
     }),
     s.hushed?.length > 0 && h('div', { class: 'row between wrap' }, h('span', { class: 'dim small' }, `${s.hushed.length} dismissed ${s.hushed.length === 1 ? 'alert' : 'alerts'}`), h('button', { class: 'link small', onclick: () => hushedDialog(p) }, 'Show')),
     s.canRestart && h('div', { class: 'row' }, h('button', { onclick: () => ask(`Restart the software on ${p.name}?`, 'Do this once the cause is fixed. The printer is unavailable for about a minute.', 'Restart', () => send(p, 'restart')) }, 'Restart printer software')),
@@ -252,7 +252,7 @@ export function progressView(p, card) {
 }
 /** Pick a file for this printer. */
 export function pickDialog(p) {
-  const m = app.data.models[p.model], list = app.data.files.filter(f => f.name.toLowerCase().endsWith(m.ext) && (!f.meta.printerModel || f.meta.printerModel === m.name));
+  const m = app.data.models[p.model], list = app.data.files.filter(f => fitsOn(f, p));
   show(`What should ${p.name} print?`, list.length ? h('div', { class: 'stack picks' }, list.slice(0, 30).map(f => h('button', { class: 'line', onclick: () => queueDialog(f, { printer_id: p.id }) }, h('span', { class: 'row' }, thumb(f.id, f.meta.plates[0].index, f.meta.plates[0].thumb), h('span', { class: 'clip' }, f.name)), h('span', { class: 'dim small' }, f.meta.plates[0].seconds && time(f.meta.plates[0].seconds)))))
     : h('p', { class: 'dim' }, `No sliced file for the ${m.name} yet. Add a ${m.ext === '.3mf' ? '.gcode.3mf' : m.ext} file first.`), h('button', { onclick: () => dialog.close() }, 'Cancel'), !list.length && h('button', { class: 'primary', onclick: () => { dialog.close(); app.go('files'); } }, 'Go to Files'));
 }

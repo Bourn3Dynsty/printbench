@@ -2,18 +2,37 @@
 // No browser things in here, so the tests can use it too.
 const ANY = [['Textured PEI plate', 'bambu-textured-pei-plate', 'plate'], ['Smooth PEI plate', 'bambu-smooth-pei-plate', 'plate'], ['Cool Plate SuperTack', 'bambu-cool-plate-supertack', 'plate'], ['Engineering plate', 'bambu-engineering-plate', 'plate'],
   ['PTFE tubes', 'ptfe-tubes', 'tube'], ['Lubricant grease', 'lubricant-grease', 'grease rails'], ['Lubricant oil', 'lubricant-oil', 'oil rails'], ['Silicone desiccant', 'silicone-desiccant', 'dry ams'], ['Molecular sieve desiccant', 'molecular-sieve-desiccant', 'dry ams']];
+/** What the X1 and P1 series share, and what the H2 models do. */
+const X1 = [['Silicone sock', 'silicone-sock-for-hotend', 'nozzle sock'], ['Activated carbon filter', 'activated-carbon-air-filter-x1-p1-series', 'filter'], ['Nozzle wiper', 'nozzle-wiper-x1-p1-series', 'wiper nozzle'],
+  ['Filament cutter', 'replacement-filament-cutter', 'cutter'], ['XY belt', 'xy-belt', 'belt belts'], ['Z belt', 'z-belt', 'belt belts'], ['Auxiliary part cooling fan', 'auxiliary-part-cooling-fan', 'fan']];
+const H2 = [['H2 hotend', 'bambu-hotend-h2-p2s', 'nozzle'], ['High flow hotend', 'bambu-high-flow-hotend-h2-p2s-x2d', 'nozzle'], ['Tungsten carbide nozzle', 'tungsten-carbide-nozzle-h2-p2s', 'nozzle'], ['Silicone sock', 'silicone-sock-for-hotend', 'nozzle sock'],
+  ['Air filter', 'air-filter-h2-series', 'filter'], ['Purge wiper', 'purge-wiper-h2-series', 'wiper'], ['Nozzle wiping pad', 'nozzle-wiping-pad-h2-series', 'wiper nozzle'], ['Filament cutter', 'replacement-filament-cutter', 'cutter'],
+  ['XY belt', 'xy-belt-h2-series', 'belt belts'], ['Z belt', 'z-belt-h2-series', 'belt belts'], ['Part cooling fan', 'part-cooling-fan-h2-series', 'fan'], ['Hotend cooling fan', 'cooling-fan-for-hotend-h2', 'fan']];
+const P1 = [['Hotend', 'bambu-hotend-p1-series', 'nozzle'], ['Stainless steel extruder', 'stainless-steel-extruder-unit-p1-series', 'extruder'], ['Hotend cooling fan', 'cooling-fan-for-hotend-p1p', 'fan'], ...X1, ...ANY];
+const HX = [['Hotend', 'bambu-hotend-x1c', 'nozzle'], ['Hardened steel extruder', 'hardened-steel-extruder-unit-x1-series', 'extruder'], ['Hotend cooling fan', 'cooling-fan-for-hotend-x1c', 'fan'], ...X1, ...ANY];
+const H2D = [...H2, ['Filament cutter lever', 'filament-cutter-lever-h2d-h2c', 'cutter'], ...ANY];
+/** The A1 mini is left out of what only fits the larger one. */
+const A1 = mini => [['Hotend', 'bambu-hotend-a1-a2', 'nozzle'], ['Purge wiper', 'purge-wiper-a1-series', 'wiper'], ['Nozzle wiper on the bed', mini ? 'heatbed-nozzle-wiper-a1-mini' : 'heatbed-nozzle-wiper-a1-a2l', 'wiper nozzle'], ['Filament cutter', 'replacement-filament-cutter', 'cutter'],
+  ['Filament cutter lever', 'filament-cutter-lever-a1-series', 'cutter'], ['Extruder', 'extruder-unit-a1-series', 'extruder'], ['X belt', mini ? 'x-belt-a1-mini' : 'x-belt-a1', 'belt belts'], ['Y belt', mini ? 'y-belt-a1-mini' : 'y-belt-a1', 'belt belts'],
+  ...(mini ? [] : [['Z belt', 'z-belt-a1', 'belt belts']]), ['Part cooling fan', 'part-cooling-fan-a1-series', 'fan'], ['Hotend cooling fan', 'hotend-cooling-fan-a1-series', 'fan'], ['PTFE tube connector', mini ? 'ptfe-tube-connector-a1-mini' : 'ptfe-tube-connector-a1', 'tube'], ...ANY];
 export const PARTS = {
+  x1: HX, x1e: HX, p1p: P1, p1s: P1, a1mini: A1(true), a1: A1(false), h2d: H2D, h2dpro: H2D,
+  h2s: [...H2, ['Filament cutter lever', 'filament-cutter-lever-h2s', 'cutter'], ['Filament cutter stopper', 'filament-cutter-stopper-h2s', 'cutter'], ['Extruder', 'extruder-unit-h2s', 'extruder'], ...ANY],
+  a2l: [['Hotend', 'bambu-hotend-a1-a2', 'nozzle'], ['Purge wiper', 'purge-wiper-a2l', 'wiper'], ['Nozzle wiper', 'nozzle-wiper-a2l', 'wiper nozzle'], ['Nozzle wiper on the bed', 'heatbed-nozzle-wiper-a1-a2l', 'wiper nozzle'], ['Filament cutter lever', 'filament-cutter-lever-a2l', 'cutter'],
+    ['Extruder', 'extruder-unit-a2l', 'extruder'], ['X belt', 'x-belt-a2l', 'belt belts'], ['Y belt', 'y-belt-a2l', 'belt belts'], ['Z belt', 'z-belt-a2l', 'belt belts'], ['Part cooling fan', 'part-cooling-fan-a2l', 'fan'], ['Hotend cooling fan', 'cooling-fan-for-hotend-a2l', 'fan'], ['PTFE tube connector', 'ptfe-tube-connector-a2l', 'tube'], ...ANY],
+  p2s: [['Hotend', 'bambu-hotend-h2-p2s', 'nozzle'], ['High flow hotend', 'bambu-high-flow-hotend-h2-p2s-x2d', 'nozzle'], ['Tungsten carbide nozzle', 'tungsten-carbide-nozzle-h2-p2s', 'nozzle'], ['Air filter', 'air-filter-p2s', 'filter'], ['Purge wiper', 'purge-wiper-p2s', 'wiper'],
+    ['Nozzle wiping pad', 'nozzle-wiping-pad-p2s-x2d', 'wiper nozzle'], ['Filament cutter lever', 'filament-cutter-lever-p2s', 'cutter'], ['Filament cutter stopper', 'filament-cutter-stopper-p2s', 'cutter'], ['XY belt', 'xy-belt-p2s', 'belt belts'], ['Hotend cooling fan', 'cooling-fan-for-hotend-p2s', 'fan'], ...ANY],
+  x2d: [['High flow hotend', 'bambu-high-flow-hotend-h2-p2s-x2d', 'nozzle'], ['Auxiliary extruder', 'auxiliary-extruder-x2d', 'extruder'], ['Air filter', 'air-filter-x2d', 'filter'], ['Purge wiper', 'purge-wiper-x2d', 'wiper'], ['Nozzle wiping pad', 'nozzle-wiping-pad-p2s-x2d', 'wiper nozzle'],
+    ['Filament cutter lever', 'filament-cutter-lever-x2d', 'cutter'], ['Filament cutter stopper', 'filament-cutter-stopper-x2d', 'cutter'], ['XY belt', 'xy-belt-x2d', 'belt belts'], ['Hotend cooling fan', 'cooling-fan-for-hotend-x2d', 'fan'], ...ANY],
+  p3c: [['Hotend', 'bambu-hotend-h3c-p3c', 'nozzle'], ['High flow hotend', 'bambu-high-flow-hotend-h3c-p3c', 'nozzle'], ['Hotend kit, several sizes', 'multi-size-hotends-kit-h3c-p3c', 'nozzle'], ['Purge wiper', 'purge-wiper-h3c-p3c', 'wiper'], ['Nozzle wiping pad', 'nozzle-wiping-pad-h3c-p3c', 'wiper nozzle'],
+    ['Filament cutter stopper', 'filament-cutter-stopper-h3c-p3c', 'cutter'], ['XY belt', 'xy-belt-p3c', 'belt belts'], ['Grease for the toolhead', 'grease-for-toolhead-h3c-p3c', 'grease'], ['Part cooling fan', 'part-cooling-fan-h3c-p3c', 'fan'], ['Hotend cooling fan', 'hotend-cooling-fan-h3c-p3c', 'fan'],
+    ['Auxiliary part cooling fan', 'auxiliary-part-cooling-fan-p3c', 'fan'], ['PTFE tube connector', 'ptfe-tube-connector-h3c-p3c', 'tube'], ['Chamber liner', 'chamber-liner-p3c', 'chamber'], ...ANY],
   h3c: [['Hotend', 'bambu-hotend-h3c-p3c', 'nozzle'], ['High flow hotend', 'bambu-high-flow-hotend-h3c-p3c', 'nozzle'], ['Hotend kit, several sizes', 'multi-size-hotends-kit-h3c-p3c', 'nozzle'], ['Air filter', 'air-filter-h3c', 'filter'],
     ['Purge wiper', 'purge-wiper-h3c-p3c', 'wiper'], ['Nozzle wiping pad', 'nozzle-wiping-pad-h3c-p3c', 'wiper nozzle'], ['Filament cutter stopper', 'filament-cutter-stopper-h3c-p3c', 'cutter'], ['XY belt', 'xy-belt-h3c', 'belt belts'],
     ['Z belt', 'z-belt-assembly-h3c', 'belt belts'], ['Grease for the toolhead', 'grease-for-toolhead-h3c-p3c', 'grease'], ['Part cooling fan', 'part-cooling-fan-h3c-p3c', 'fan'], ['Hotend cooling fan', 'hotend-cooling-fan-h3c-p3c', 'fan'],
     ['PTFE tube connector', 'ptfe-tube-connector-h3c-p3c', 'tube'], ['Chamber liner', 'chamber-liner-h3c', 'chamber'], ...ANY],
-  h2c: [['Induction hotend, right side', 'h2c-induction-hotend-right', 'nozzle'], ['H2 hotend', 'bambu-hotend-h2-p2s', 'nozzle'], ['High flow hotend', 'bambu-high-flow-hotend-h2-p2s-x2d', 'nozzle'], ['Tungsten carbide nozzle', 'tungsten-carbide-nozzle-h2-p2s', 'nozzle'],
-    ['Silicone sock', 'silicone-sock-for-hotend', 'nozzle sock'], ['Air filter', 'air-filter-h2-series', 'filter'], ['Purge wiper', 'purge-wiper-h2-series', 'wiper'], ['Nozzle wiping pad', 'nozzle-wiping-pad-h2-series', 'wiper nozzle'],
-    ['Filament cutter', 'replacement-filament-cutter', 'cutter'], ['Filament cutter lever', 'filament-cutter-lever-h2d-h2c', 'cutter'], ['XY belt', 'xy-belt-h2-series', 'belt belts'], ['Z belt', 'z-belt-h2-series', 'belt belts'],
-    ['Part cooling fan', 'part-cooling-fan-h2-series', 'fan'], ['Hotend cooling fan', 'cooling-fan-for-hotend-h2', 'fan'], ...ANY],
-  x1c: [['Hotend', 'bambu-hotend-x1c', 'nozzle'], ['Silicone sock', 'silicone-sock-for-hotend', 'nozzle sock'], ['Activated carbon filter', 'activated-carbon-air-filter-x1-p1-series', 'filter'], ['Nozzle wiper', 'nozzle-wiper-x1-p1-series', 'wiper nozzle'],
-    ['Filament cutter', 'replacement-filament-cutter', 'cutter'], ['Hardened steel extruder', 'hardened-steel-extruder-unit-x1-series', 'extruder'], ['XY belt', 'xy-belt', 'belt belts'], ['Z belt', 'z-belt', 'belt belts'],
-    ['Hotend cooling fan', 'cooling-fan-for-hotend-x1c', 'fan'], ['Auxiliary part cooling fan', 'auxiliary-part-cooling-fan', 'fan'], ...ANY],
+  h2c: [['Induction hotend, right side', 'h2c-induction-hotend-right', 'nozzle'], ...H2D],
+  x1c: HX,
 };
 /** Snapmaker's shop answers directly, so for the U1 only what to search for is kept here. */
 export const U1 = ['Hot end', 'Toolhead', 'Extruder', 'Build plate', 'Fan', 'Filament holder'];
