@@ -70,14 +70,14 @@ Then choose **Add printer**. Print Bench looks for printers on your network, che
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/pictures/slice.gif" alt="Opening a planter, seeing the settings that came with it, slicing it and getting the result in 3D" width="410" />
+      <img src="docs/pictures/slice.gif" alt="Opening a planter, seeing the settings that came with it, slicing it and getting the result in 3D" width="375" />
       <br />
       <strong>1. Slice it the way it was made</strong>
       <br />
       <sub>A 3MF brings its layer height, walls, infill, supports and brim along.</sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/pictures/layers.gif" alt="Dragging through the layers of a sliced planter in 3D" width="410" />
+      <img src="docs/pictures/layers.gif" alt="Dragging through the layers of a sliced planter in 3D" width="375" />
       <br />
       <strong>2. Look through every layer</strong>
       <br />
@@ -121,20 +121,20 @@ Then choose **Add printer**. Print Bench looks for printers on your network, che
 
 <table>
   <tr>
-    <td align="center" width="50%"><img src="docs/pictures/files.webp" alt="Files with pictures and Print buttons" width="410" /><br /><strong>Files</strong><br /><sub>Sorted in folders, one tap from printing.</sub></td>
-    <td align="center" width="50%"><img src="docs/pictures/arrange.webp" alt="Plate editor with a planter and its saucer" width="410" /><br /><strong>Arrange</strong><br /><sub>Lay out the plate yourself.</sub></td>
+    <td align="center" width="50%"><img src="docs/pictures/files.webp" alt="Files with pictures and Print buttons" width="375" /><br /><strong>Files</strong><br /><sub>Sorted in folders, one tap from printing.</sub></td>
+    <td align="center" width="50%"><img src="docs/pictures/arrange.webp" alt="Plate editor with a planter and its saucer" width="375" /><br /><strong>Arrange</strong><br /><sub>Lay out the plate yourself.</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/pictures/queue.webp" alt="Queue with requests to approve" width="410" /><br /><strong>Queue</strong><br /><sub>With requests from friends and family.</sub></td>
-    <td align="center"><img src="docs/pictures/day.webp" alt="A day plan for five printers" width="410" /><br /><strong>My day</strong><br /><sub>Plans prints around when you are home.</sub></td>
+    <td align="center"><img src="docs/pictures/queue.webp" alt="Queue with requests to approve" width="375" /><br /><strong>Queue</strong><br /><sub>With requests from friends and family.</sub></td>
+    <td align="center"><img src="docs/pictures/day.webp" alt="A day plan for five printers" width="375" /><br /><strong>My day</strong><br /><sub>Plans prints around when you are home.</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/pictures/filament.webp" alt="Filament shelf with spools and amounts" width="410" /><br /><strong>Filament</strong><br /><sub>What is left, what it cost, how long it lasts.</sub></td>
-    <td align="center"><img src="docs/pictures/shop.webp" alt="Shopping list for Polymaker, Bambu Lab and Amazon" width="410" /><br /><strong>Shop</strong><br /><sub>One list, sorted by store.</sub></td>
+    <td align="center"><img src="docs/pictures/filament.webp" alt="Filament shelf with spools and amounts" width="375" /><br /><strong>Filament</strong><br /><sub>What is left, what it cost, how long it lasts.</sub></td>
+    <td align="center"><img src="docs/pictures/shop.webp" alt="Shopping list for Polymaker, Bambu Lab and Amazon" width="375" /><br /><strong>Shop</strong><br /><sub>One list, sorted by store.</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/pictures/stats.webp" alt="Statistics with a chart by day" width="410" /><br /><strong>Statistics</strong><br /><sub>Time, success, filament and cost.</sub></td>
-    <td align="center"><img src="docs/pictures/home.webp" alt="Overview with to-do list and printers" width="410" /><br /><strong>Overview</strong><br /><sub>What needs you now.</sub></td>
+    <td align="center"><img src="docs/pictures/stats.webp" alt="Statistics with a chart by day" width="375" /><br /><strong>Statistics</strong><br /><sub>Time, success, filament and cost.</sub></td>
+    <td align="center"><img src="docs/pictures/home.webp" alt="Overview with to-do list and printers" width="375" /><br /><strong>Overview</strong><br /><sub>What needs you now.</sub></td>
   </tr>
 </table>
 
@@ -143,9 +143,9 @@ Then choose **Add printer**. Print Bench looks for printers on your network, che
 | Printers | Needs in it | Good to know |
 |---|---|---|
 | **Snapmaker U1** | Nothing | Also fine height, flow, bed map, macros and console |
-| **Bambu Lab P1P, P1S, X1, X1C, X1E** | Memory card | They take each other's sliced files |
-| **Bambu Lab A1 mini, A1, A2L** | Memory card | No first-layer check by camera, because the bed moves |
-| **Bambu Lab P2S, H2S** | USB stick | |
+| **Bambu Lab P1P, P1S, X1, X1C, X1E** | Memory card | They take each other's sliced files. Load and unload from here, with an AMS |
+| **Bambu Lab A1 mini, A1, A2L** | Memory card | Load and unload from here, with an AMS. No first-layer check by camera, because the bed moves |
+| **Bambu Lab P2S, H2S** | USB stick | Load and unload filament from here, with an AMS |
 | **Bambu Lab X2D, H2D, H2D Pro, H2C** | USB stick | Load and unload filament on the printer's screen |
 | **Bambu Lab P3C, H3C** | USB stick | Load and unload filament on the printer's screen |
 
@@ -185,7 +185,7 @@ The server runs day and night and looks after the printers. Your desktop or the 
 | **To run it** | A Linux server with Docker, or a Windows PC that stays on |
 | **To slice** | Bambu Studio for the Bambu printers and Snapmaker Orca for the U1, on the server or on your PC |
 | **Away from home** | [Tailscale](https://tailscale.com) or a VPN into your home network. Never forward the port through your router |
-| **Optional: Claude** | Your own Anthropic API key, for error help, fixing models that won't slice, and ideas for what to print. Most answers cost a few cents. Everything else works without it |
+| **Optional: Claude** | Your own Anthropic API key, for error help, fixing models that won't slice, and ideas for what to print. Most answers cost a few cents. The app works without it |
 | **Optional: Bambu Lab account** | To fetch print profiles from MakerWorld |
 | **Your data** | Stays on your machine, in the `data` volume or folder. It holds your printers' access codes, so never share it |
 
