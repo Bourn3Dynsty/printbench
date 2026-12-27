@@ -2,9 +2,59 @@
 
 One app for a Snapmaker U1 and Bambu Lab X1C, H2C and H3C, in your browser and on your phone. It runs on a home server with Docker or on a Windows PC, talks to the printers over your home network, and has no Print Bench account or monthly fee.
 
+![The Printers page: four printers side by side, each with its live camera, progress, temperatures and controls](docs/pictures/printers.webp)
+
+*Every picture here is the real app with pretend printers: the camera views are drawn and the numbers are made up. `npm run demo` starts a similar demo on your own computer.*
+
 The setup it is made for: **the server** runs Print Bench day and night and looks after the printers, **your desktop** does the slicing, and **your phone** shows the cameras and tells you when something happens.
 
 **Only partly tested on real printers.** Status, filament, hotends, cameras and saving a small test file were checked on a real H2C or H3C, and a phone alert was sent through a real push service. Starting prints, controls, drying and firmware updates have only been tested against simulated printers, and so has everything on the X1C and U1. Follow "First print" below and stay next to the printer.
+
+## See it work
+
+### Slice a model with the settings it was made with
+
+Open a 3MF, and its layer height, walls, infill, supports and brim come along. Slice it, then look at the result, all in the browser.
+
+![Opening a planter, seeing the settings that came with it, slicing it and getting the result in 3D](docs/pictures/slice.gif)
+
+### Look through every layer
+
+Drag through the finished print in 3D, in the colors it will have, before you spend filament on it.
+
+![Dragging through the layers of a sliced planter in 3D](docs/pictures/layers.gif)
+
+### Print from your phone
+
+<table>
+<tr>
+<td width="300"><img src="docs/pictures/phone.gif" width="280" alt="On a phone: tap Print, choose the printer, check the filament and the bed on camera, and start"></td>
+<td>
+
+Tap **Print**, pick the printer, and check the filament for each slot. The live camera shows the bed before you start.
+
+- **Matches filament by itself:** the best slot for each color is already chosen.
+- **Tells you what it knows:** how often prints like this come out well, and what is due for maintenance.
+- **Follows along:** after starting, you land on the printer with its camera.
+
+</td>
+</tr>
+</table>
+
+![Five phone screens: all printers, one printer, starting a print, filament in the AMS, and the queue](docs/pictures/phone.webp)
+
+### All cameras on one page
+
+![Live camera views of several printers at once](docs/pictures/cams.gif)
+
+### And the rest of the workshop
+
+| | |
+|---|---|
+| **Files**, sorted in folders, one tap from printing<br>![Files with pictures and Print buttons](docs/pictures/files.webp) | **Arrange** the plate yourself<br>![Plate editor with a planter and its saucer](docs/pictures/arrange.webp) |
+| **Queue**, with requests from friends and family<br>![Queue with requests to approve](docs/pictures/queue.webp) | **My day** plans prints around when you are home<br>![A day plan for five printers](docs/pictures/day.webp) |
+| **Filament:** what is left, what it cost, how long it lasts<br>![Filament shelf with spools and amounts](docs/pictures/filament.webp) | **Shop:** one list, sorted by store<br>![Shopping list for Polymaker, Bambu Lab and Amazon](docs/pictures/shop.webp) |
+| **Statistics:** time, success, filament and cost<br>![Statistics with a chart by day](docs/pictures/stats.webp) | **Overview:** what needs you now<br>![Overview with to-do list and printers](docs/pictures/home.webp) |
 
 ## Print from your phone, like Bambu Handy
 
